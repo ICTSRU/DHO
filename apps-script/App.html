@@ -113,11 +113,17 @@ function buildNew() {
   $('#reqSame').onchange = $('#appReq').onchange = toggleReqApp;
   toggleReqApp();
   $('#purposeSel').onchange = togglePurpose;
-  let extT = 0, extLast = '';
+  let extT = 0, extLast = '', autoFilled = {};
+  // Clears only the values that came from a previous lookup (anything the user typed by hand is kept).
+  function clearAuto() {
+    Object.keys(autoFilled).forEach(n => { if (f[n] && f[n].value === autoFilled[n]) f[n].value = ''; });
+    autoFilled = {}; sgRec.refresh();
+  }
   f.r_ext.addEventListener('input', () => {
     clearTimeout(extT);
     const v = f.r_ext.value.replace(/\D/g, '');
     if (f.r_ext.value !== v) f.r_ext.value = v;
+    if (v !== extLast) clearAuto();
     if (v.length < 3) { $('#rExtInfo').innerHTML = ''; extLast = ''; return; }
     extT = setTimeout(() => lookupExt(v), 450);
   });
@@ -130,15 +136,17 @@ function buildNew() {
       if (r.error) { $('#rExtInfo').innerHTML = '<span style="color:var(--err)">' + esc(r.error) + '</span>'; return; }
       if (!r.matches.length) { $('#rExtInfo').innerHTML = '<span style="color:var(--warn)">⚠ الرقم ' + esc(v) + ' غير موجود في دليل الاتصال — أدخل البيانات يدوياً.</span>'; return; }
       if (r.matches.length === 1) return fillFromContact(r.matches[0]);
+      clearAuto();
       $('#rExtInfo').innerHTML = '<span>الرقم مسجّل لأكثر من شخص — اختر:</span>' + r.matches.map((m, i) => '<button type="button" class="btn ghost sm" data-ci="' + i + '">' + esc(m.name || m.email) + '</button>').join('');
       $$('[data-ci]', $('#rExtInfo')).forEach(b => b.onclick = () => fillFromContact(r.matches[+b.dataset.ci]));
     } catch (e) { $('#rExtInfo').innerHTML = '<span style="color:var(--err)">' + esc(e.message) + '</span>'; }
     finally { $('#rExtSpin').classList.add('hidden'); }
   }
   function fillFromContact(m) {
-    const set = (n, v) => { if (v) { f[n].value = v; f[n].style.background = '#eef9f2'; setTimeout(() => f[n].style.background = '', 1800); } };
+    clearAuto();
+    const set = (n, v) => { if (v) { f[n].value = v; autoFilled[n] = v; f[n].style.background = '#eef9f2'; setTimeout(() => f[n].style.background = '', 1800); } };
     set('r_name', m.name); set('r_email', m.email); set('r_mobile', m.mobile); set('r_jobTitle', m.jobTitle || m.title); set('r_empId', m.empId);
-    if (m.official) { f.r_dept.value = m.official; f.r_dept.style.background = '#eef9f2'; setTimeout(() => f.r_dept.style.background = '', 1800); }
+    if (m.official) { f.r_dept.value = m.official; autoFilled.r_dept = m.official; f.r_dept.style.background = '#eef9f2'; setTimeout(() => f.r_dept.style.background = '', 1800); }
     sgRec.refresh();
     $('#rExtInfo').innerHTML = (m.photo ? '<img src="' + esc(m.photo) + '" style="width:34px;height:34px;border-radius:50%;object-fit:cover" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
       '<span style="color:var(--ok);font-weight:700">✔ تمت التعبئة من دليل الاتصال:</span> <b>' + esc(m.name || m.email) + '</b> <span class="en">' + esc(m.email) + '</span>' +
@@ -186,7 +194,7 @@ function togglePurpose() {
   if (other) $('#purposeOther').focus(); else $('#purposeOther').value = '';
 }
 function resetNew() {
-  const f = $('#fNew'); f.reset(); togglePurpose(); $('#rExtInfo').innerHTML = ''; $('#reqNoPreview').value = S.nextReqNo || ''; f.handoverDate.value = today(); f.d_name.value = S.name; f.d_email.value = S.me;
+  const f = $('#fNew'); f.reset(); togglePurpose(); $('#rExtInfo').innerHTML = ''; f.r_ext.dispatchEvent(new Event('input')); $('#reqNoPreview').value = S.nextReqNo || ''; f.handoverDate.value = today(); f.d_name.value = S.name; f.d_email.value = S.me;
   $('#devBody').innerHTML = ''; addDevRow(); [sgDel, sgRec, sgReq, sgApp].forEach(b => b.reset()); $('#ackNew').checked = false;
   $('#reqSame').checked = true; $('#appReq').checked = true; toggleReqApp();
 }
