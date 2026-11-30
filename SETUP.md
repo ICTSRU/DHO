@@ -1,4 +1,4 @@
-# خطوات التشغيل — v1.9
+# خطوات التشغيل — v2.0
 
 1. **أنشئ مشروع Apps Script** مستقل من https://script.new (أو افتح المشروع الذي أُنشئ في المجلد الرئيسي إن وُجد).
 2. انسخ ملفات `apps-script/` كما هي (Code.gs، و HTML بالأسماء نفسها: Index · App · Common · Styles · Sign · Denied)، وفعّل عرض `appsscript.json` من إعدادات المشروع والصق محتواه.

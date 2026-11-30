@@ -3,7 +3,7 @@
  * Sulaiman Al Rajhi University · ICTD · ITOC
  * Back end: Google Apps Script + Google Sheet + Google Drive (one folder per transaction)
  */
-const APP_VERSION = '1.9';
+const APP_VERSION = '2.0';
 
 const CONFIG = {
   APP_TITLE: 'منصة استلام وتسليم الأجهزة',
