@@ -160,7 +160,7 @@ const HEAD = {
 const FORM_REF = 'FORM#MSR-LG-WH-10-11';
 const ROLE_AR = {
   REQUESTER: 'مقدم الطلب — Requester',
-  APPROVER: 'الاعتماد — Authorized Approval',
+  APPROVER: 'المراجع / الاعتماد — Authorized Approval',
   DELIVERER: 'المُسلِّم — Issued By',
   RECIPIENT: 'المستلم — Received By',
   RETURNER: 'المُعيد (المستلم)',
@@ -268,7 +268,11 @@ function setup() {
     ['NOTIFY_ON_COMPLETE', 'yes', 'إرسال نسخة PDF من المحضر للمستلم والمُسلِّم عند اكتمال التواقيع'],
     ['TXN_PREFIX', 'DH', 'بادئة رقم المعاملة (DH-2026-0001)'],
     ['REQ_SEQ_START', '1', 'أول رقم في تسلسل طلب الصرف — اضبطه ليكمل تسلسل الدفاتر الورقية'],
-    ['REQ_SEQ_DIGITS', '5', 'عدد خانات رقم طلب الصرف (00001)']
+    ['REQ_SEQ_DIGITS', '5', 'عدد خانات رقم طلب الصرف (00001)'],
+    ['APPROVAL_MANDATORY', 'yes', 'yes = المراجعة والاعتماد إلزامية في كل معاملة تسليم بالمراجع المحدد أدناه'],
+    ['APPROVER_NAME', 'محمد المهدي', 'اسم المراجع / المعتمِد الإلزامي'],
+    ['APPROVER_TITLE', 'مدير التشغيل', 'منصب المراجع / المعتمِد'],
+    ['APPROVER_EMAIL', 'm.elmahdy@sr.edu.sa', 'البريد الجامعي للمراجع / المعتمِد']
   ];
   const have = readAll_('Settings').map(function (r) { return r.Key; });
   defaults.forEach(function (d) { if (have.indexOf(d[0]) < 0) append_('Settings', { Key: d[0], Value: d[1], Description: d[2] }); });
@@ -672,9 +676,12 @@ function saveHandover(p) {
   const me = needPerm_('handover');
   p = p || {};
   const r = p.recipient || {}, dl = p.deliverer || {}, sg = p.signatures || {};
-  const rq = p.requester || {}, ap = p.approver || {};
+  const rq = p.requester || {};
+  let ap = p.approver || {};
   const reqSame = rq.sameAsRecipient !== false;
-  const needApp = p.approvalRequired !== false;
+  const mandatory = (setting_('APPROVAL_MANDATORY') || 'yes') === 'yes';
+  const needApp = mandatory || p.approvalRequired !== false;
+  if (mandatory) ap = { name: setting_('APPROVER_NAME') || 'محمد المهدي', title: setting_('APPROVER_TITLE') || 'مدير التشغيل', email: setting_('APPROVER_EMAIL') || CONFIG.OWNER };
   if (!reqSame && !rq.name) throw new Error('اسم مقدم الطلب مطلوب');
   if (needApp && !ap.name) throw new Error('اسم المعتمِد (Authorized Approval) مطلوب');
   if (!r.name) throw new Error('اسم المستلم مطلوب');

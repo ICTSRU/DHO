@@ -111,6 +111,7 @@ function buildNew() {
   f.ap_name.setAttribute('list', 'dlUsers');
   f.ap_name.addEventListener('change', () => { const e = userEmailByName(f.ap_name.value); if (e) f.ap_email.value = e; sgApp.refresh(); });
   $('#reqSame').onchange = $('#appReq').onchange = toggleReqApp;
+  applyApprover();
   toggleReqApp();
   $('#purposeSel').onchange = togglePurpose;
   let extT = 0, extLast = '', autoFilled = {};
@@ -157,6 +158,17 @@ function buildNew() {
   $('#resetNew').onclick = () => resetNew();
   f.onsubmit = submitNew;
 }
+/** Mandatory reviewer/approver from Settings (APPROVAL_MANDATORY · APPROVER_NAME/TITLE/EMAIL). */
+function applyApprover() {
+  const st = S.settings || {}, f = $('#fNew'), on = (st.APPROVAL_MANDATORY || 'yes') === 'yes';
+  $('#appReq').disabled = on; if (on) $('#appReq').checked = true;
+  $('#appMandatory').classList.toggle('hidden', !on);
+  [['ap_name', st.APPROVER_NAME || 'محمد المهدي'], ['ap_title', st.APPROVER_TITLE || 'مدير التشغيل'], ['ap_email', st.APPROVER_EMAIL || 'm.elmahdy@sr.edu.sa']].forEach(([n, v]) => {
+    f[n].readOnly = on; f[n].style.background = on ? 'var(--pl)' : '';
+    if (on) f[n].value = v;
+  });
+  if (typeof sgApp !== 'undefined' && sgApp) sgApp.refresh();
+}
 function toggleReqApp() {
   const same = $('#reqSame').checked, app = $('#appReq').checked;
   $('#reqFields').classList.toggle('hidden', same); $('#sgReq').classList.toggle('hidden', same);
@@ -201,7 +213,7 @@ function togglePurpose() {
 function resetNew() {
   const f = $('#fNew'); f.reset(); togglePurpose(); $('#rExtInfo').innerHTML = ''; f.r_ext.dispatchEvent(new Event('input')); $('#reqNoPreview').value = S.nextReqNo || ''; f.handoverDate.value = today(); f.d_name.value = S.name; f.d_email.value = S.me;
   $('#devBody').innerHTML = ''; addDevRow(); [sgDel, sgRec, sgReq, sgApp].forEach(b => b.reset()); $('#ackNew').checked = false;
-  $('#reqSame').checked = true; $('#appReq').checked = true; toggleReqApp();
+  $('#reqSame').checked = true; $('#appReq').checked = true; applyApprover(); toggleReqApp();
 }
 async function submitNew(ev) {
   ev.preventDefault();
@@ -513,6 +525,7 @@ async function loadAdmin() {
     const d = await api('getAdminData');
     const st = {}; d.settings.forEach(s => st[s.Key] = s.Value);
     $('#sSig').value = st.SIG_DISPLAY || 'image'; $('#sAccess').value = st.ACCESS_MODE || 'LIST'; $('#sNotify').value = st.NOTIFY_ON_COMPLETE || 'yes'; $('#sReqStart').value = st.REQ_SEQ_START || '1';
+    $('#sAppMand').value = st.APPROVAL_MANDATORY || 'yes'; $('#sAppName').value = st.APPROVER_NAME || 'محمد المهدي'; $('#sAppTitle').value = st.APPROVER_TITLE || 'مدير التشغيل'; $('#sAppEmail').value = st.APPROVER_EMAIL || 'm.elmahdy@sr.edu.sa';
     $('#lTypes').value = d.lists.DeviceTypes.join('\n'); $('#lDepts').value = d.lists.Departments.join('\n'); $('#lConds').value = d.lists.Conditions.join('\n'); $('#lUnits').value = d.lists.Units.join('\n');
     $('#logTable').innerHTML = d.log.length ? '<table class="t"><thead><tr><th>البريد</th><th>التاريخ</th><th>الوقت</th><th>الإجراء</th></tr></thead><tbody>' + d.log.map(l => '<tr><td class="en">' + esc(l.Email) + '</td><td>' + esc(d10(l.Date)) + '</td><td>' + esc(l.Time) + '</td><td>' + esc(l.Action) + '</td></tr>').join('') + '</tbody></table>' : '<div class="empty">لا يوجد</div>';
   } catch (e) { toast(e.message, 'err'); }
@@ -602,7 +615,8 @@ $('#uSave').onclick = async () => {
 };
 $('#sSave').onclick = async () => {
   busy(true);
-  try { await api('saveSetting', 'SIG_DISPLAY', $('#sSig').value); await api('saveSetting', 'ACCESS_MODE', $('#sAccess').value); await api('saveSetting', 'REQ_SEQ_START', String(Math.max(1, Number($('#sReqStart').value) || 1))); S.settings = await api('saveSetting', 'NOTIFY_ON_COMPLETE', $('#sNotify').value); toast('تم حفظ الإعدادات', 'ok'); } catch (e) { toast(e.message, 'err'); }
+  try { await api('saveSetting', 'SIG_DISPLAY', $('#sSig').value); await api('saveSetting', 'ACCESS_MODE', $('#sAccess').value); await api('saveSetting', 'REQ_SEQ_START', String(Math.max(1, Number($('#sReqStart').value) || 1))); await api('saveSetting', 'APPROVAL_MANDATORY', $('#sAppMand').value); await api('saveSetting', 'APPROVER_NAME', $('#sAppName').value.trim()); await api('saveSetting', 'APPROVER_TITLE', $('#sAppTitle').value.trim()); await api('saveSetting', 'APPROVER_EMAIL', $('#sAppEmail').value.trim().toLowerCase());
+    S.settings = await api('saveSetting', 'NOTIFY_ON_COMPLETE', $('#sNotify').value); applyApprover(); toast('تم حفظ الإعدادات', 'ok'); } catch (e) { toast(e.message, 'err'); }
   busy(false);
 };
 $('#lSave').onclick = async () => {
