@@ -19,11 +19,120 @@ const CONFIG = {
   FORMS_HUB: 'https://ictsru.github.io/ITOC/#forms',
   TZ: 'Asia/Riyadh',
   LOGOS: {
-    sru: 'https://ictsru.github.io/brand/logos/sru-logo.png',
-    ictd: 'https://ictsru.github.io/brand/logos/ictd-logo.png',
-    itoc: 'https://ictsru.github.io/brand/logos/itoc-logo.png'
+    sru: 'https://ictsru.github.io/DHO/assets/logos/logo-sru.png',
+    ictd: 'https://ictsru.github.io/DHO/assets/logos/logo-ictd.png',
+    itoc: 'https://ictsru.github.io/DHO/assets/logos/logo-itoc.png'
   }
 };
+
+/** Official SRU department list — verbatim copy of sru-departments.json (assets/sru-departments.json). Do not retype names. */
+const SRU_DEPARTMENTS = {
+ "source": "القائمة المحدّثة المعتمدة من إدارة التحول الرقمي — أكتوبر 2026 (تحل محل نسخة التقرير السنوي 2024/2025)",
+ "groups": [
+  {
+   "label": "مكتب رئيس الجامعة",
+   "items": [
+    "مكتب رئيس الجامعة",
+    "وحدة التوعية الفكرية",
+    "مركز القيم والسلوك المهني",
+    "مكتب إدارة الاستراتيجية",
+    "إدارة التميز المؤسسي",
+    "إدارة الاتصال المؤسسي",
+    "إدارة المسؤولية المجتمعية",
+    "إدارة المراجعة الداخلية",
+    "مكتب الحوكمة وإدارة المخاطر والالتزام",
+    "إدارة الشؤون القانونية"
+   ]
+  },
+  {
+   "label": "الإدارة التنفيذية لتطوير الأعمال",
+   "items": [
+    "الإدارة التنفيذية لتطوير الأعمال",
+    "إدارة التدريب والاستشارات",
+    "مركز التدريب",
+    "مركز الاستشارات",
+    "إدارة الشراكات",
+    "إدارة تطوير المنتجات والخدمات",
+    "مركز الابتكار وريادة الأعمال"
+   ]
+  },
+  {
+   "label": "عمداء الكليات",
+   "items": [
+    "عمداء الكليات",
+    "كلية الطب",
+    "كلية التمريض",
+    "كلية الأعمال",
+    "كلية العلوم التطبيقية"
+   ]
+  },
+  {
+   "label": "نائب الرئيس للشؤون الأكاديمية",
+   "items": [
+    "نائب الرئيس للشؤون الأكاديمية",
+    "النائب المساعد لتجربة الطالب",
+    "مكتب القبول",
+    "سند",
+    "مكتب المنح والحلول المالية",
+    "مكتب التسجيل والإرشاد الأكاديمي",
+    "إدارة الحياة الجامعية",
+    "مكتب رعاية الخريجين",
+    "النائب المساعد للتميز الأكاديمي",
+    "مركز التعليم والتعلم",
+    "قسم المهارات والمعارف الأساسية",
+    "مركز التقييم والقياس",
+    "إدارة التجهيزات التعليمية",
+    "مكتب الاعتماد الأكاديمي",
+    "النائب المساعد للدراسات العليا والبحث العلمي",
+    "مكتب الدراسات العليا",
+    "مكتب البحث العلمي"
+   ],
+   "parents": {
+    "سند": "مكتب القبول"
+   }
+  },
+  {
+   "label": "المجلس العلمي",
+   "items": [
+    "المجلس العلمي"
+   ]
+  },
+  {
+   "label": "المشرفة على القسم النسائي",
+   "items": [
+    "المشرفة على القسم النسائي",
+    "شطر الطالبات"
+   ]
+  },
+  {
+   "label": "الإدارة التنفيذية للاتصالات وتقنية المعلومات",
+   "items": [
+    "الإدارة التنفيذية للاتصالات وتقنية المعلومات",
+    "إدارة الأمن السيبراني",
+    "إدارة التحول الرقمي",
+    "إدارة تقنية المعلومات",
+    "مكتب إدارة البيانات"
+   ]
+  },
+  {
+   "label": "الإدارة التنفيذية للخدمات المشتركة",
+   "items": [
+    "الإدارة التنفيذية للخدمات المشتركة",
+    "إدارة الشؤون المالية",
+    "إدارة رأس المال البشري",
+    "إدارة المرافق",
+    "الإدارة الهندسية",
+    "إدارة المشتريات",
+    "إدارة المستودعات"
+   ]
+  }
+ ]
+};
+function departmentsFlat_() {
+  const out = [];
+  SRU_DEPARTMENTS.groups.forEach(function (g) { g.items.forEach(function (n) { if (out.indexOf(n) < 0) out.push(n); }); });
+  return out;
+}
 
 const HEAD = {
   Transactions: ['TxnID', 'CreatedAt', 'CreatedBy', 'Status', 'RecipientName', 'RecipientEmployeeID', 'RecipientEmail',
@@ -128,6 +237,10 @@ function setup() {
   // lists
   const lists = sh_('Lists');
   const units = ['حبة — Each', 'جهاز — Unit', 'طقم — Set', 'علبة — Box', 'كرتون — Carton', 'رزمة — Pack'];
+  if (lists.getLastRow() > 1 && !lists.getRange(2, 2).getValue()) {
+    const deps = departmentsFlat_();
+    lists.getRange(2, 2, deps.length, 1).setValues(deps.map(function (n) { return [n]; }));
+  }
   if (lists.getLastRow() > 1 && !lists.getRange(2, 4).getValue()) {
     lists.getRange(2, 4, units.length, 1).setValues(units.map(function (u) { return [u]; }));
   }
@@ -138,7 +251,9 @@ function setup() {
     const conds = ['جديد', 'ممتاز', 'جيد', 'مقبول', 'يحتاج صيانة', 'تالف', 'مفقود'];
     const n = Math.max(types.length, conds.length);
     const rows = [];
-    for (let i = 0; i < n; i++) rows.push([types[i] || '', '', conds[i] || '', units[i] || '']);
+    const deps = departmentsFlat_();
+    const n2 = Math.max(n, deps.length);
+    for (let i = 0; i < n2; i++) rows.push([types[i] || '', deps[i] || '', conds[i] || '', units[i] || '']);
     lists.getRange(2, 1, rows.length, 4).setValues(rows);
   }
   // settings
@@ -295,9 +410,18 @@ function getBootstrap() {
   return {
     me: me, lists: getLists_(), settings: settingsObj_(), saved: savedSigDataUrl_(me.email),
     users: readAll_('Users').filter(isActive_).map(function (u) { return { email: lc_(u.Email), name: u.Name, role: u.Role }; }),
-    url: ScriptApp.getService().getUrl(), version: APP_VERSION,
+    deptGroups: deptGroups_(), url: ScriptApp.getService().getUrl(), version: APP_VERSION,
     sheetUrl: ss_().getUrl(), folderUrl: DriveApp.getFolderById(CONFIG.TXN_FOLDER_ID).getUrl()
   };
+}
+
+/** Official grouped list + any local additions an admin entered in the Lists sheet. */
+function deptGroups_() {
+  const official = departmentsFlat_();
+  const extra = getLists_().Departments.filter(function (n) { return official.indexOf(n) < 0; });
+  const groups = SRU_DEPARTMENTS.groups.map(function (g) { return { label: g.label, items: g.items, parents: g.parents || {} }; });
+  if (extra.length) groups.push({ label: 'جهات أخرى (إضافة محلية)', items: extra, parents: {} });
+  return groups;
 }
 
 function listTransactions() {
@@ -748,7 +872,7 @@ function docHtml_(f, stage, forPdf) {
       ['ملاحظات الإرجاع', t.ReturnNotes, 'اكتمل في', fmtDT_(t.ReturnCompletedAt) || '—']]) +
       '<div class="ack"><b>إخلاء العهدة:</b> تمت إعادة الأجهزة الموضحة أعلاه وفحصها، وتُخلى عهدة المستلم منها وفق الحالة المدونة عند الإرجاع، وتبقى أي ملاحظات مدونة محل متابعة.</div>' +
       '<h2 class="r">توقيعات الإرجاع</h2><table class="sgs"><tr>' + sigBox('RETURNER') + sigBox('RECEIVER') + '</tr></table>' : '') +
-    '<div class="foot"><span>' + CONFIG.APP_TITLE + ' · v' + APP_VERSION + ' · ' + FORM_REF + '</span><span>وثيقة إلكترونية — التواقيع موثقة بالحساب الجامعي والختم الزمني وبصمة SHA-256</span></div>' +
+    '<div class="foot">' + (L.itoc ? '<img src="' + L.itoc + '" style="height:26px" onerror="this.style.display=\'none\'">' : '') + '<span>' + CONFIG.APP_TITLE + ' · v' + APP_VERSION + ' · ' + FORM_REF + '</span><span>وثيقة إلكترونية — التواقيع موثقة بالحساب الجامعي والختم الزمني وبصمة SHA-256</span></div>' +
     '</body></html>';
 }
 

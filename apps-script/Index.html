@@ -48,7 +48,7 @@
           <div class="f"><label>الرقم الوظيفي</label><input name="r_empId" class="en"></div>
           <div class="f"><label>البريد الجامعي</label><input name="r_email" type="email" class="en" placeholder="name@sr.edu.sa"></div>
           <div class="f"><label>الجوال</label><input name="r_mobile" class="en" placeholder="05xxxxxxxx"></div>
-          <div class="f"><label>الإدارة / الجهة <span class="rq">*</span></label><input name="r_dept" list="dlDept" required></div>
+          <div class="f"><label>الإدارة / الجهة <span class="rq">*</span></label><select name="r_dept" id="deptSel" required><option value="">— اختر الإدارة / الجهة —</option></select></div>
           <div class="f"><label>المسمى الوظيفي</label><input name="r_jobTitle"></div>
           <div class="f"><label>رقم مركز التكلفة — Cost Center No.</label><input name="costCenter" class="en"></div>
           <div class="f"><label>رقم طلب الصرف الورقي (إن وجد)</label><input name="requisitionNo" class="en" placeholder="00733"></div>
@@ -207,7 +207,7 @@
       <div class="card"><h3><i data-lucide="list-checks"></i>القوائم</h3>
         <div class="grid">
           <div class="f"><label>أنواع الأجهزة (سطر لكل قيمة)</label><textarea id="lTypes" rows="8"></textarea></div>
-          <div class="f"><label>الإدارات / الجهات</label><textarea id="lDepts" rows="8" placeholder="الصق أسماء الإدارات من sru-departments.json"></textarea></div>
+          <div class="f"><label>الإدارات / الجهات <small class="hint">(القائمة الرسمية sru-departments.json مدمجة — أي اسم إضافي هنا يظهر تحت «جهات أخرى»)</small></label><textarea id="lDepts" rows="8"></textarea></div>
           <div class="f"><label>حالات الجهاز</label><textarea id="lConds" rows="8"></textarea></div>
           <div class="f"><label>وحدات القياس (Unit)</label><textarea id="lUnits" rows="8"></textarea></div>
         </div>

@@ -20,7 +20,7 @@ async function init() {
   busy(true, 'جارٍ تحميل المنصة…');
   try {
     const b = await api('getBootstrap');
-    S.lists = b.lists; S.users = b.users; S.saved = b.saved; S.settings = b.settings;
+    S.lists = b.lists; S.users = b.users; S.deptGroups = b.deptGroups || []; S.saved = b.saved; S.settings = b.settings;
     $('#lnkFolder').href = b.folderUrl; $('#lnkSheet').href = b.sheetUrl;
     if (!can('Admin')) $('#lnkSheet').classList.add('hidden');
     fillLists();
@@ -48,6 +48,10 @@ async function reload() {
 }
 function fillLists() {
   $('#dlDept').innerHTML = S.lists.Departments.map(d => '<option value="' + esc(d) + '">').join('');
+  const ds = $('#deptSel'), keep = ds.value;
+  ds.innerHTML = '<option value="">— اختر الإدارة / الجهة —</option>' + (S.deptGroups || []).map(g => '<optgroup label="' + esc(g.label) + '">' +
+    g.items.map(n => '<option value="' + esc(n) + '">' + ((g.parents || {})[n] ? '\u00a0\u00a0\u00a0└ ' : '') + esc(n) + '</option>').join('') + '</optgroup>').join('');
+  ds.value = keep;
   $('#dlUsers').innerHTML = S.users.map(u => '<option value="' + esc(u.name || u.email) + '">').join('');
   $('#qStatus').innerHTML = '<option value="">الكل</option><option value="OVERDUE">متأخرة عن الإرجاع</option>' + Object.keys(STATUS_AR).map(k => '<option value="' + k + '">' + STATUS_AR[k] + '</option>').join('');
   $('#qType').innerHTML = '<option value="">الكل</option>' + S.lists.DeviceTypes.map(t => '<option>' + esc(t) + '</option>').join('');
@@ -426,7 +430,7 @@ $('#sSave').onclick = async () => {
 $('#lSave').onclick = async () => {
   busy(true);
   const v = id => $('#' + id).value.split('\n');
-  try { await api('saveList', 'DeviceTypes', v('lTypes')); await api('saveList', 'Departments', v('lDepts')); await api('saveList', 'Units', v('lUnits')); S.lists = await api('saveList', 'Conditions', v('lConds')); fillLists(); toast('تم حفظ القوائم', 'ok'); } catch (e) { toast(e.message, 'err'); }
+  try { await api('saveList', 'DeviceTypes', v('lTypes')); await api('saveList', 'Departments', v('lDepts')); await api('saveList', 'Units', v('lUnits')); S.lists = await api('saveList', 'Conditions', v('lConds')); S.deptGroups = (await api('getBootstrap')).deptGroups; fillLists(); toast('تم حفظ القوائم', 'ok'); } catch (e) { toast(e.message, 'err'); }
   busy(false);
 };
 </script>
