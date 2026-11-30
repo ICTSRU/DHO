@@ -239,6 +239,7 @@ function setup() {
   if (!users.some(function (u) { return lc_(u.Email) === CONFIG.OWNER; })) {
     append_('Users', { Email: CONFIG.OWNER, Name: 'Mohamed ElMahdy', Role: 'Admin', Active: 'TRUE', AddedAt: nowIso_() });
   }
+  seedTeamUsers_();
   // lists
   const lists = sh_('Lists');
   const units = ['حبة — Each', 'جهاز — Unit', 'طقم — Set', 'علبة — Box', 'كرتون — Carton', 'رزمة — Pack'];
@@ -278,6 +279,85 @@ function setup() {
   defaults.forEach(function (d) { if (have.indexOf(d[0]) < 0) append_('Settings', { Key: d[0], Value: d[1], Description: d[2] }); });
   savedFolder_();
   return 'Setup complete · v' + APP_VERSION;
+}
+
+/* ITOC Team Directory v1.0 (2026-10-14) — added as Editor users on setup; existing users/roles are never changed. */
+const TEAM_SEED = [
+ {
+  "Email": "nabounar@sr.edu.sa",
+  "Name": "Dr. Nasser Abounar",
+  "Department": "الإدارة التنفيذية للاتصالات وتقنية المعلومات"
+ },
+ {
+  "Email": "m.elmahdy@sr.edu.sa",
+  "Name": "Mohamed ElMahdy",
+  "Department": "مركز عمليات تقنية المعلومات (ITOC)"
+ },
+ {
+  "Email": "m.nawaz@sr.edu.sa",
+  "Name": "Mohamed Nawaz",
+  "Department": "الشبكات والأمن السيبراني (NOC)"
+ },
+ {
+  "Email": "m.omar@sr.edu.sa",
+  "Name": "Mohamed Omar",
+  "Department": "مركز الدعم والخدمات الرقمية (DSSC)"
+ },
+ {
+  "Email": "m.saleh@sr.edu.sa",
+  "Name": "Mohamed Saleh",
+  "Department": "AAU"
+ },
+ {
+  "Email": "a.alrowedan@sr.edu.sa",
+  "Name": "Ammar Alrowedan",
+  "Department": "مركز الدعم والخدمات الرقمية (DSSC)"
+ },
+ {
+  "Email": "n.alrashidi@sr.edu.sa",
+  "Name": "Nayed Alrashidi",
+  "Department": "مركز الدعم والخدمات الرقمية (DSSC)"
+ },
+ {
+  "Email": "a.alawaji@sr.edu.sa",
+  "Name": "Abd Alazez Alawaji",
+  "Department": "مركز الدعم والخدمات الرقمية (DSSC)"
+ },
+ {
+  "Email": "a.alaqeel@sr.edu.sa",
+  "Name": "Azzam Alaqeel",
+  "Department": "مركز الدعم والخدمات الرقمية (DSSC)"
+ },
+ {
+  "Email": "a.alolayan@sr.edu.sa",
+  "Name": "Asma Alolayan",
+  "Department": "مركز الدعم والخدمات الرقمية (DSSC)"
+ },
+ {
+  "Email": "s.albusayli@sr.edu.sa",
+  "Name": "Shath Albusyli",
+  "Department": "مركز الدعم والخدمات الرقمية (DSSC)"
+ },
+ {
+  "Email": "i.almutairi@sr.edu.sa",
+  "Name": "Inshrah Almutairi",
+  "Department": "مركز الدعم والخدمات الرقمية (DSSC)"
+ },
+ {
+  "Email": "a.elnadi@sr.edu.sa",
+  "Name": "عاطف النادي",
+  "Department": "الشبكات والأمن السيبراني (NOC)"
+ }
+];
+function seedTeamUsers_() {
+  const have = {};
+  readAll_('Users').forEach(function (u) { have[lc_(u.Email)] = true; });
+  TEAM_SEED.forEach(function (m) {
+    const e = lc_(m.Email);
+    if (!e || have[e] || !isDomain_(e)) return;
+    append_('Users', { Email: e, Name: m.Name, Role: e === CONFIG.OWNER ? 'Admin' : 'Editor', Active: 'TRUE', AddedAt: nowIso_(), Department: m.Department, UpdatedAt: nowIso_(), UpdatedBy: 'ITOC Team Directory v1.0' });
+    have[e] = true;
+  });
 }
 
 /* ============================ Auth ============================ */
