@@ -111,7 +111,7 @@
   <!-- ========== Return ========== -->
   <section id="v-ret" class="hidden">
     <div class="card ret"><h3><span class="n">1</span>اختيار المعاملة (العهدة النشطة)</h3>
-      <div class="grid"><div class="f"><label>بحث برقم المعاملة / الاسم / الرقم التسلسلي</label><input id="retSearch" placeholder="ابحث…"></div>
+      <div class="grid"><div class="f"><label>بحث بالرقم الداخلي / رقم المعاملة / الاسم / الرقم التسلسلي</label><input id="retSearch" placeholder="مثال: 1417 أو DH-2026-0001…"></div>
         <div class="f"><label>المعاملة</label><select id="retTxn"></select></div></div>
       <div class="row" style="margin-top:10px">
         <button type="button" class="btn ghost sm" id="retAllBtn"><i data-lucide="list"></i>استعراض الكل</button>
@@ -144,7 +144,7 @@
   <section id="v-reg" class="hidden">
     <div class="card">
       <div class="grid">
-        <div class="f"><label>بحث</label><input id="qText" placeholder="رقم المعاملة، الاسم، الرقم التسلسلي، رقم الأصل…"></div>
+        <div class="f"><label>بحث</label><input id="qText" placeholder="الرقم الداخلي، رقم المعاملة، الاسم، الرقم التسلسلي، رقم الأصل…"></div>
         <div class="f"><label>الحالة</label><select id="qStatus"><option value="">الكل</option></select></div>
         <div class="f"><label>نوع الجهاز</label><select id="qType"><option value="">الكل</option></select></div>
         <div class="f"><label>الإدارة</label><select id="qDept"><option value="">الكل</option></select></div>
@@ -177,6 +177,7 @@
       <div class="f"><label>من تاريخ التسليم</label><input id="rFrom" type="date"></div>
       <div class="f"><label>إلى تاريخ التسليم</label><input id="rTo" type="date"></div>
       <div class="f"><label>الإدارة</label><select id="rDept"><option value="">الكل</option></select></div>
+      <div class="f"><label>الرقم الداخلي / المستلم</label><input id="rExt" placeholder="مثال: 1417 أو اسم الموظف"></div>
       <div class="f" style="display:flex;align-items:flex-end;gap:8px"><button class="btn ghost" id="rPrint"><i data-lucide="printer"></i>طباعة التقرير</button><button class="btn ghost" id="rCsv"><i data-lucide="download"></i>CSV الأجهزة</button></div>
     </div></div>
     <div id="repBody"></div>
