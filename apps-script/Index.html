@@ -44,6 +44,11 @@
   <section id="v-new" class="hidden">
     <form id="fNew" autocomplete="off">
       <div class="card"><h3><span class="n">1</span>بيانات المستلم</h3>
+        <div class="grid" style="margin-bottom:12px">
+          <div class="f"><label>الرقم الداخلي (التحويلة) <small class="hint">— اكتبه لتعبئة البيانات تلقائياً</small></label>
+            <div style="position:relative"><input name="r_ext" id="rExt" class="en" inputmode="numeric" placeholder="مثال: 1417" style="font-weight:700;font-size:15px"><span id="rExtSpin" class="hidden" style="position:absolute;left:10px;top:9px"><span class="spin" style="width:18px;height:18px;border-width:3px;display:inline-block"></span></span></div></div>
+          <div class="f" style="grid-column:span 2;display:flex;align-items:flex-end"><div id="rExtInfo" class="hint" style="min-height:38px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"></div></div>
+        </div>
         <div class="grid">
           <div class="f"><label>اسم المستلم <span class="rq">*</span></label><input name="r_name" required></div>
           <div class="f"><label>الرقم الوظيفي</label><input name="r_empId" class="en"></div>
@@ -51,7 +56,6 @@
           <div class="f"><label>الجوال</label><input name="r_mobile" class="en" placeholder="05xxxxxxxx"></div>
           <div class="f"><label>الإدارة / الجهة <span class="rq">*</span></label><select name="r_dept" id="deptSel" required><option value="">— اختر الإدارة / الجهة —</option></select></div>
           <div class="f"><label>المسمى الوظيفي</label><input name="r_jobTitle"></div>
-          <div class="f"><label>رقم مركز التكلفة — Cost Center No.</label><input name="costCenter" class="en"></div>
           <div class="f"><label>رقم طلب الصرف <small class="hint">(تلقائي مسلسل)</small></label><input id="reqNoPreview" class="en" readonly style="background:var(--pl);font-weight:700;color:var(--p)" title="يُولَّد تلقائياً عند الحفظ"></div>
         </div>
         <div class="hint" style="margin-top:8px">يطابق النموذج الرسمي <b class="en">Materials Issue Requisition · FORM#MSR-LG-WH-10-11</b>.</div>
@@ -173,7 +177,6 @@
       <div class="f"><label>من تاريخ التسليم</label><input id="rFrom" type="date"></div>
       <div class="f"><label>إلى تاريخ التسليم</label><input id="rTo" type="date"></div>
       <div class="f"><label>الإدارة</label><select id="rDept"><option value="">الكل</option></select></div>
-      <div class="f"><label>مركز التكلفة</label><select id="rCC"><option value="">الكل</option></select></div>
       <div class="f" style="display:flex;align-items:flex-end;gap:8px"><button class="btn ghost" id="rPrint"><i data-lucide="printer"></i>طباعة التقرير</button><button class="btn ghost" id="rCsv"><i data-lucide="download"></i>CSV الأجهزة</button></div>
     </div></div>
     <div id="repBody"></div>

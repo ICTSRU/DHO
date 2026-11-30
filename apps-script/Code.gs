@@ -18,6 +18,8 @@ const CONFIG = {
   SUPPORT_EMAIL: 'itoc@sr.edu.sa',
   FORMS_HUB: 'https://ictsru.github.io/ITOC/#forms',
   TZ: 'Asia/Riyadh',
+  // SRU Contact Directory backend (Directory + Overrides sheets) — source for the extension lookup
+  CONTACTS_SHEET_ID: '1PvaYpkCe8JRPqo_sxsHGE66j0sFbUs2vzDEfhbLprjQ',
   LOGOS: {
     sru: 'https://ictsru.github.io/DHO/assets/logos/logo-sru.png',
     ictd: 'https://ictsru.github.io/DHO/assets/logos/logo-ictd.png',
@@ -142,7 +144,7 @@ const HEAD = {
     'AccessoriesComplete', 'ReturnNotes', 'ReturnStartedBy', 'ReturnCompletedAt', 'ReturnPdfUrl', 'FolderId', 'FolderUrl',
     'JsonFileId', 'CancelledReason', 'UpdatedAt', 'AppVersion',
     'RequisitionNo', 'CostCenter', 'RequesterName', 'RequesterEmail', 'RequesterEmpID', 'RequesterIsRecipient',
-    'ApprovalRequired', 'ApproverName', 'ApproverTitle', 'ApproverEmail', 'DeliveredByEmpID', 'FormRef'],
+    'ApprovalRequired', 'ApproverName', 'ApproverTitle', 'ApproverEmail', 'DeliveredByEmpID', 'FormRef', 'RecipientExtension'],
   Devices: ['TxnID', 'LineNo', 'DeviceType', 'Brand', 'Model', 'SerialNumber', 'AssetTag', 'Accessories', 'ConditionOut',
     'ReturnCondition', 'ReturnNotes', 'ItemCode', 'Unit', 'QtyRequested', 'QtyIssued', 'Remarks'],
   Signatures: ['SigID', 'TxnID', 'Stage', 'Role', 'SignerName', 'SignerEmail', 'Status', 'Method', 'RequestedAt',
@@ -471,6 +473,58 @@ function deptGroups_() {
   return groups;
 }
 
+/* ---------- Extension lookup (الرقم الداخلي) ---------- */
+function contactsIndex_() {
+  const book = SpreadsheetApp.openById(CONFIG.CONTACTS_SHEET_ID);
+  const rows = function (name) {
+    const sh = book.getSheetByName(name);
+    if (!sh || sh.getLastRow() < 2) return [];
+    const v = sh.getDataRange().getDisplayValues();
+    const h = v.shift().map(function (x) { return String(x).split('(')[0].trim().toLowerCase(); });
+    return v.map(function (r) { const o = {}; h.forEach(function (k, i) { o[k] = String(r[i] || '').trim(); }); return o; });
+  };
+  const ov = {};
+  rows('Overrides').forEach(function (o) { if (o.email) ov[lc_(o.email)] = o; });
+  return rows('Directory').map(function (d) {
+    const e = lc_(d.email), o = ov[e] || {};
+    if (/^(true|yes|1|نعم)$/i.test(o.hidden || '')) return null;
+    const name = o.namear || (d.name && d.name.indexOf('@') < 0 ? d.name : '');
+    return {
+      email: e, name: name, nameEn: d.name && d.name.indexOf('@') < 0 ? d.name : '', ext: (o.extension || d.extension || '').replace(/\D/g, ''),
+      mobile: o.mobile || d.mobile || '', dept: o.department || d.department || '', title: o.title || d.title || '', photo: d.photo || ''
+    };
+  }).filter(function (x) { return x && x.email; });
+}
+
+/** Finds people by internal extension (or e-mail) and enriches them with data from previous handovers. */
+function lookupContact(q) {
+  needPerm_(['handover', 'return']);
+  q = q || {};
+  const ext = String(q.ext || '').replace(/\D/g, ''), email = lc_(q.email);
+  if (!ext && !email) return { matches: [] };
+  const key = 'lk_' + (ext || email);
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
+  let list = [];
+  try { list = contactsIndex_(); } catch (err) { return { matches: [], error: 'تعذر قراءة دليل الاتصال: ' + err.message }; }
+  const matches = list.filter(function (c) { return ext ? c.ext === ext : c.email === email; }).slice(0, 8);
+  const past = readAll_('Transactions');
+  matches.forEach(function (m) {
+    const t = past.filter(function (x) { return lc_(x.RecipientEmail) === m.email; }).pop();
+    if (t) {
+      m.empId = t.RecipientEmployeeID || ''; m.jobTitle = t.RecipientJobTitle || '';
+      if (!m.mobile) m.mobile = t.RecipientMobile || '';
+      m.lastDept = t.RecipientDept || '';
+      if (!m.name) m.name = t.RecipientName || '';
+    }
+    m.official = departmentsFlat_().indexOf(m.lastDept || m.dept) > -1 ? (m.lastDept || m.dept) : '';
+  });
+  const out = { matches: matches };
+  try { cache.put(key, JSON.stringify(out), 600); } catch (e) { }
+  return out;
+}
+
 function listTransactions() {
   needPerm_('view');
   return {
@@ -563,7 +617,7 @@ function saveHandover(p) {
       HandoverDate: p.handoverDate, ExpectedReturnDate: p.expectedReturnDate, DevicesCount: devRows.length,
       DevicesSummary: summary_(devRows), HandoverNotes: p.notes, DeliveredByName: dl.name, DeliveredByEmail: lc_(dl.email),
       FolderId: folder.getId(), FolderUrl: folder.getUrl(), UpdatedAt: now, AppVersion: APP_VERSION,
-      RequisitionNo: nextReqNo_(), CostCenter: p.costCenter,
+      RequisitionNo: nextReqNo_(), RecipientExtension: String(r.ext || '').trim(),
       RequesterName: reqSame ? r.name : rq.name, RequesterEmail: lc_(reqSame ? r.email : rq.email),
       RequesterEmpID: reqSame ? r.empId : rq.empId, RequesterIsRecipient: reqSame ? 'TRUE' : 'FALSE',
       ApprovalRequired: needApp ? 'TRUE' : 'FALSE', ApproverName: needApp ? ap.name : '', ApproverTitle: needApp ? ap.title : '',
@@ -908,7 +962,7 @@ function docHtml_(f, stage, forPdf) {
     '<div class="meta"><span>رقم المعاملة: <b class="en">' + esc_(t.TxnID) + '</b></span>' + (t.RequisitionNo ? '<span>رقم طلب الصرف: <b class="en">' + esc_(t.RequisitionNo) + '</b></span>' : '') + '<span>الحالة: <b>' + statusTxt + '</b></span><span>تاريخ الإنشاء: ' + fmtDT_(t.CreatedAt) + '</span></div>' +
     '<h2>أولاً: بيانات المستلم</h2>' + kv([
       ['الاسم', t.RecipientName, 'الرقم الوظيفي', t.RecipientEmployeeID],
-      ['الإدارة / الجهة — Div/Dept', t.RecipientDept, 'رقم مركز التكلفة — Cost Center', t.CostCenter],
+      ['الإدارة / الجهة — Div/Dept', t.RecipientDept, 'الرقم الداخلي (التحويلة)', t.RecipientExtension],
       ['المسمى الوظيفي', t.RecipientJobTitle, 'مقدم الطلب — Requester', t.RequesterIsRecipient === 'FALSE' ? t.RequesterName : 'المستلم نفسه'],
       ['البريد الجامعي', t.RecipientEmail, 'الجوال', t.RecipientMobile]]) +
     '<h2>ثانياً: بيانات التسليم</h2>' + kv([

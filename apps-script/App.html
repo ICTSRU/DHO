@@ -113,6 +113,37 @@ function buildNew() {
   $('#reqSame').onchange = $('#appReq').onchange = toggleReqApp;
   toggleReqApp();
   $('#purposeSel').onchange = togglePurpose;
+  let extT = 0, extLast = '';
+  f.r_ext.addEventListener('input', () => {
+    clearTimeout(extT);
+    const v = f.r_ext.value.replace(/\D/g, '');
+    if (f.r_ext.value !== v) f.r_ext.value = v;
+    if (v.length < 3) { $('#rExtInfo').innerHTML = ''; extLast = ''; return; }
+    extT = setTimeout(() => lookupExt(v), 450);
+  });
+  async function lookupExt(v) {
+    if (v === extLast) return; extLast = v;
+    $('#rExtSpin').classList.remove('hidden');
+    try {
+      const r = await api('lookupContact', { ext: v });
+      if (f.r_ext.value !== v) return;
+      if (r.error) { $('#rExtInfo').innerHTML = '<span style="color:var(--err)">' + esc(r.error) + '</span>'; return; }
+      if (!r.matches.length) { $('#rExtInfo').innerHTML = '<span style="color:var(--warn)">⚠ الرقم ' + esc(v) + ' غير موجود في دليل الاتصال — أدخل البيانات يدوياً.</span>'; return; }
+      if (r.matches.length === 1) return fillFromContact(r.matches[0]);
+      $('#rExtInfo').innerHTML = '<span>الرقم مسجّل لأكثر من شخص — اختر:</span>' + r.matches.map((m, i) => '<button type="button" class="btn ghost sm" data-ci="' + i + '">' + esc(m.name || m.email) + '</button>').join('');
+      $$('[data-ci]', $('#rExtInfo')).forEach(b => b.onclick = () => fillFromContact(r.matches[+b.dataset.ci]));
+    } catch (e) { $('#rExtInfo').innerHTML = '<span style="color:var(--err)">' + esc(e.message) + '</span>'; }
+    finally { $('#rExtSpin').classList.add('hidden'); }
+  }
+  function fillFromContact(m) {
+    const set = (n, v) => { if (v) { f[n].value = v; f[n].style.background = '#eef9f2'; setTimeout(() => f[n].style.background = '', 1800); } };
+    set('r_name', m.name); set('r_email', m.email); set('r_mobile', m.mobile); set('r_jobTitle', m.jobTitle || m.title); set('r_empId', m.empId);
+    if (m.official) { f.r_dept.value = m.official; f.r_dept.style.background = '#eef9f2'; setTimeout(() => f.r_dept.style.background = '', 1800); }
+    sgRec.refresh();
+    $('#rExtInfo').innerHTML = (m.photo ? '<img src="' + esc(m.photo) + '" style="width:34px;height:34px;border-radius:50%;object-fit:cover" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
+      '<span style="color:var(--ok);font-weight:700">✔ تمت التعبئة من دليل الاتصال:</span> <b>' + esc(m.name || m.email) + '</b> <span class="en">' + esc(m.email) + '</span>' +
+      (m.official ? '' : '<span style="color:var(--warn)"> · اختر الإدارة من القائمة' + (m.dept ? ' (في الدليل: ' + esc(m.dept) + ')' : '') + '</span>');
+  }
   addDevRow();
   $('#addDev').onclick = () => addDevRow();
   $('#resetNew').onclick = () => resetNew();
@@ -155,7 +186,7 @@ function togglePurpose() {
   if (other) $('#purposeOther').focus(); else $('#purposeOther').value = '';
 }
 function resetNew() {
-  const f = $('#fNew'); f.reset(); togglePurpose(); $('#reqNoPreview').value = S.nextReqNo || ''; f.handoverDate.value = today(); f.d_name.value = S.name; f.d_email.value = S.me;
+  const f = $('#fNew'); f.reset(); togglePurpose(); $('#rExtInfo').innerHTML = ''; $('#reqNoPreview').value = S.nextReqNo || ''; f.handoverDate.value = today(); f.d_name.value = S.name; f.d_email.value = S.me;
   $('#devBody').innerHTML = ''; addDevRow(); [sgDel, sgRec, sgReq, sgApp].forEach(b => b.reset()); $('#ackNew').checked = false;
   $('#reqSame').checked = true; $('#appReq').checked = true; toggleReqApp();
 }
@@ -166,10 +197,9 @@ async function submitNew(ev) {
     if (!$('#ackNew').checked) throw new Error('يرجى تأكيد اطلاع المستلم على الإقرار');
     const devices = $$('#devBody tr').map(tr => { const o = {}; $$('[data-k]', tr).forEach(i => o[i.dataset.k] = i.value.trim()); return o; });
     const p = {
-      recipient: { name: f.r_name.value.trim(), empId: f.r_empId.value.trim(), email: f.r_email.value.trim(), mobile: f.r_mobile.value.trim(), dept: f.r_dept.value.trim(), jobTitle: f.r_jobTitle.value.trim() },
+      recipient: { ext: f.r_ext.value.trim(), name: f.r_name.value.trim(), empId: f.r_empId.value.trim(), email: f.r_email.value.trim(), mobile: f.r_mobile.value.trim(), dept: f.r_dept.value.trim(), jobTitle: f.r_jobTitle.value.trim() },
       handoverDate: f.handoverDate.value, handoverType: f.handoverType.value, expectedReturnDate: f.expectedReturnDate.value, purpose: purposeValue(), notes: f.notes.value.trim(),
       deliverer: { name: f.d_name.value.trim(), email: f.d_email.value.trim(), empId: f.d_empId.value.trim() },
-      costCenter: f.costCenter.value.trim(),
       requester: { sameAsRecipient: $('#reqSame').checked, name: f.rq_name.value.trim(), email: f.rq_email.value.trim(), empId: f.rq_empId.value.trim() },
       approvalRequired: $('#appReq').checked,
       approver: { name: f.ap_name.value.trim(), title: f.ap_title.value.trim(), email: f.ap_email.value.trim() },
@@ -260,14 +290,14 @@ async function submitReturn(ev) {
 function bindFilters() {
   ['qText', 'qStatus', 'qType', 'qDept', 'qFrom', 'qTo'].forEach(id => $('#' + id).addEventListener('input', renderRegister));
   ['sgStatus', 'sgStage', 'sgText'].forEach(id => $('#' + id).addEventListener('input', renderSigs));
-  ['rFrom', 'rTo', 'rDept', 'rCC'].forEach(id => $('#' + id).addEventListener('input', renderReports));
+  ['rFrom', 'rTo', 'rDept'].forEach(id => $('#' + id).addEventListener('input', renderReports));
   $('#regRefresh').onclick = async () => { busy(true); try { await reload(); } catch (e) { toast(e.message, 'err'); } busy(false); };
-  $('#regCsv').onclick = () => csv('transactions', filtered(), ['TxnID', 'RequisitionNo', 'CostCenter', 'Status', 'RequesterName', 'ApproverName', 'RecipientName', 'RecipientEmployeeID', 'RecipientEmail', 'RecipientMobile', 'RecipientDept', 'RecipientJobTitle', 'HandoverType', 'Purpose', 'HandoverDate', 'ExpectedReturnDate', 'DevicesCount', 'DevicesSummary', 'DeliveredByName', 'HandoverCompletedAt', 'ReturnDate', 'ReturnedByName', 'ReceivedBackByName', 'AccessoriesComplete', 'ReturnCompletedAt', 'FolderUrl', 'HandoverPdfUrl', 'ReturnPdfUrl']);
+  $('#regCsv').onclick = () => csv('transactions', filtered(), ['TxnID', 'RequisitionNo', 'Status', 'RequesterName', 'ApproverName', 'RecipientName', 'RecipientEmployeeID', 'RecipientEmail', 'RecipientMobile', 'RecipientDept', 'RecipientJobTitle', 'HandoverType', 'Purpose', 'HandoverDate', 'ExpectedReturnDate', 'DevicesCount', 'DevicesSummary', 'DeliveredByName', 'HandoverCompletedAt', 'ReturnDate', 'ReturnedByName', 'ReceivedBackByName', 'AccessoriesComplete', 'ReturnCompletedAt', 'FolderUrl', 'HandoverPdfUrl', 'ReturnPdfUrl']);
   $('#rPrint').onclick = () => window.print();
   $('#rCsv').onclick = () => {
     const ids = new Set(repTxns().map(t => t.TxnID));
-    const rows = S.devices.filter(d => ids.has(d.TxnID)).map(d => { const t = S.txns.find(x => x.TxnID === d.TxnID) || {}; return Object.assign({}, d, { Status: t.Status, RecipientName: t.RecipientName, RecipientDept: t.RecipientDept, CostCenter: t.CostCenter, HandoverDate: d10(t.HandoverDate), ReturnDate: d10(t.ReturnDate) }); });
-    csv('devices', rows, ['TxnID', 'LineNo', 'ItemCode', 'Unit', 'QtyRequested', 'QtyIssued', 'Remarks', 'CostCenter', 'DeviceType', 'Brand', 'Model', 'SerialNumber', 'AssetTag', 'Accessories', 'ConditionOut', 'ReturnCondition', 'Status', 'RecipientName', 'RecipientDept', 'HandoverDate', 'ReturnDate']);
+    const rows = S.devices.filter(d => ids.has(d.TxnID)).map(d => { const t = S.txns.find(x => x.TxnID === d.TxnID) || {}; return Object.assign({}, d, { Status: t.Status, RecipientName: t.RecipientName, RecipientDept: t.RecipientDept, HandoverDate: d10(t.HandoverDate), ReturnDate: d10(t.ReturnDate) }); });
+    csv('devices', rows, ['TxnID', 'LineNo', 'ItemCode', 'Unit', 'QtyRequested', 'QtyIssued', 'Remarks', 'DeviceType', 'Brand', 'Model', 'SerialNumber', 'AssetTag', 'Accessories', 'ConditionOut', 'ReturnCondition', 'Status', 'RecipientName', 'RecipientDept', 'HandoverDate', 'ReturnDate']);
   };
 }
 function filtered() {
@@ -279,7 +309,7 @@ function filtered() {
     if (ty && !dv.some(d => d.DeviceType === ty)) return false;
     const hd = d10(t.HandoverDate);
     if (fr && hd < fr) return false; if (to && hd > to) return false;
-    if (q) { const hay = [t.TxnID, t.RecipientName, t.RecipientEmployeeID, t.RecipientEmail, t.RecipientDept, t.DeliveredByName, t.CostCenter, t.RequisitionNo, t.RequesterName, t.ApproverName].concat(dv.map(d => d.SerialNumber + ' ' + d.AssetTag + ' ' + d.ItemCode + ' ' + d.Brand + ' ' + d.Model)).join(' ').toLowerCase(); if (!hay.includes(q)) return false; }
+    if (q) { const hay = [t.TxnID, t.RecipientName, t.RecipientEmployeeID, t.RecipientEmail, t.RecipientDept, t.DeliveredByName, t.RecipientExtension, t.RequisitionNo, t.RequesterName, t.ApproverName].concat(dv.map(d => d.SerialNumber + ' ' + d.AssetTag + ' ' + d.ItemCode + ' ' + d.Brand + ' ' + d.Model)).join(' ').toLowerCase(); if (!hay.includes(q)) return false; }
     return true;
   });
 }
@@ -289,9 +319,6 @@ function renderRegister() {
   $('#qDept').innerHTML = '<option value="">الكل</option>' + depts.map(d => '<option' + (d === keep ? ' selected' : '') + '>' + esc(d) + '</option>').join('');
   const rkeep = $('#rDept').value;
   $('#rDept').innerHTML = '<option value="">الكل</option>' + depts.map(d => '<option' + (d === rkeep ? ' selected' : '') + '>' + esc(d) + '</option>').join('');
-  const ccs = [...new Set(S.txns.map(t => t.CostCenter).filter(Boolean))].sort();
-  const ckeep = $('#rCC').value;
-  $('#rCC').innerHTML = '<option value="">الكل</option>' + ccs.map(c => '<option' + (c === ckeep ? ' selected' : '') + '>' + esc(c) + '</option>').join('');
   const L = filtered();
   $('#regCount').textContent = L.length + ' معاملة';
   $('#regTable').innerHTML = L.length ? txnTable(L) : '<div class="empty">لا توجد نتائج</div>';
@@ -374,8 +401,8 @@ function renderSigs() {
 
 /* ===================== Reports ===================== */
 function repTxns() {
-  const fr = $('#rFrom').value, to = $('#rTo').value, dp = $('#rDept').value, cc = $('#rCC').value;
-  return S.txns.filter(t => t.Status !== 'CANCELLED' && (!dp || t.RecipientDept === dp) && (!cc || t.CostCenter === cc) && (!fr || d10(t.HandoverDate) >= fr) && (!to || d10(t.HandoverDate) <= to));
+  const fr = $('#rFrom').value, to = $('#rTo').value, dp = $('#rDept').value;
+  return S.txns.filter(t => t.Status !== 'CANCELLED' && (!dp || t.RecipientDept === dp) && (!fr || d10(t.HandoverDate) >= fr) && (!to || d10(t.HandoverDate) <= to));
 }
 function bars(obj, limit) {
   const arr = Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0, limit || 12);
@@ -403,8 +430,7 @@ function renderReports() {
     kpi(ret.length, 'عُهد مُعادة', 'o') + kpi(over.length, 'عُهد متأخرة', 'e') + kpi(avgDays, 'متوسط أيام العهدة', '') + kpi(damaged.length, 'أجهزة أُعيدت تالفة/مفقودة/صيانة', 'e') + '</div>' +
     '<div class="two"><div class="card"><h3>حسب نوع الجهاز</h3>' + bars(count(D, d => d.DeviceType)) + '</div>' +
     '<div class="card"><h3>حسب الإدارة / الجهة</h3>' + bars(count(T, t => t.RecipientDept)) + '</div></div>' +
-    '<div class="two"><div class="card"><h3>حسب مركز التكلفة</h3>' + bars(count(T, t => t.CostCenter || 'غير محدد')) + '</div>' +
-    '<div class="card"><h3>أكثر الأصناف صرفاً (رمز الصنف)</h3>' + bars((() => { const o = {}; D.forEach(d => { const k = d.ItemCode ? d.ItemCode + ' — ' + d.DeviceType : d.DeviceType; o[k] = (o[k] || 0) + Number(d.QtyIssued || 1); }); return o; })(), 10) + '</div></div>' +
+    '<div class="two"><div class="card"><h3>أكثر الأصناف صرفاً (رمز الصنف)</h3>' + bars((() => { const o = {}; D.forEach(d => { const k = d.ItemCode ? d.ItemCode + ' — ' + d.DeviceType : d.DeviceType; o[k] = (o[k] || 0) + Number(d.QtyIssued || 1); }); return o; })(), 10) + '</div></div>' +
     '<div class="two"><div class="card"><h3>حسب الحالة</h3>' + bars(count(T, t => STATUS_AR[t.Status] || t.Status)) + '</div>' +
     '<div class="card"><h3>حسب المُسلِّم</h3>' + bars(count(T, t => t.DeliveredByName)) + '</div></div>' +
     '<div class="card"><h3>الاتجاه الشهري (آخر 12 شهراً) — <span style="color:#501e8c">■ تسليم</span> <span style="color:#0a6eaa">■ إرجاع</span></h3><div style="display:flex;gap:6px;align-items:flex-end;height:160px;direction:ltr">' +
