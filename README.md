@@ -1,4 +1,4 @@
-# منصة استلام وتسليم الأجهزة — ICTD Device Handover Platform · v1.2
+# منصة استلام وتسليم الأجهزة — ICTD Device Handover Platform · v1.3
 
 محاضر تسليم وإرجاع العُهد التقنية بتوقيع إلكتروني — جامعة سليمان الراجحي · تقنية المعلومات · ITOC.
 
@@ -25,3 +25,6 @@
 - أي حساب جامعي يستطيع فتح **رابط التوقيع** المرسل إليه فقط.
 
 انظر `SETUP.md` لخطوات التشغيل.
+
+## الإصدار والنشر التلقائي
+كل `push` إلى `main` ← رفع الإصدار تلقائياً (`scripts/release.py`) ← تحديث CHANGELOG من رسائل الـ commits ← `clasp push` + نشر على رابط `/exec` نفسه ← وسم `vX.Y` + GitHub Release بالحزمة `DeviceHandover_vX.Y.zip`. سير العمل: `.github/workflows/release.yml`.

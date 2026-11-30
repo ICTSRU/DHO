@@ -3,7 +3,7 @@
  * Sulaiman Al Rajhi University · ICTD · ITOC
  * Back end: Google Apps Script + Google Sheet + Google Drive (one folder per transaction)
  */
-const APP_VERSION = '1.2';
+const APP_VERSION = '1.3';
 
 const CONFIG = {
   APP_TITLE: 'منصة استلام وتسليم الأجهزة',
@@ -19,9 +19,9 @@ const CONFIG = {
   FORMS_HUB: 'https://ictsru.github.io/ITOC/#forms',
   TZ: 'Asia/Riyadh',
   LOGOS: {
-    sru: 'https://ictsru.github.io/brand/assets/logos/logo-sru.png',
-    ictd: 'https://ictsru.github.io/brand/assets/logos/logo-ictd.png',
-    itoc: 'https://ictsru.github.io/brand/assets/logos/logo-itoc.png'
+    sru: 'https://ictsru.github.io/brand/logos/sru-logo.png',
+    ictd: 'https://ictsru.github.io/brand/logos/ictd-logo.png',
+    itoc: 'https://ictsru.github.io/brand/logos/itoc-logo.png'
   }
 };
 
@@ -62,7 +62,19 @@ const STATUS_AR = {
 const ACTIVE_STATUSES = ['PENDING_HANDOVER', 'ISSUED', 'PENDING_RETURN'];
 
 /* ============================ Web entry ============================ */
+/** Runs setup() automatically once after each new deployed version (idempotent schema migration). */
+function autoMigrate_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('SCHEMA_VERSION') === APP_VERSION) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return;
+  try {
+    if (props.getProperty('SCHEMA_VERSION') !== APP_VERSION) { setup(); props.setProperty('SCHEMA_VERSION', APP_VERSION); }
+  } catch (err) { console.error('autoMigrate', err); } finally { lock.releaseLock(); }
+}
+
 function doGet(e) {
+  autoMigrate_();
   const p = (e && e.parameter) || {};
   const email = currentEmail_();
   if (!email || !isDomain_(email)) return page_('Denied', { reason: 'domain', email: email || '' }, 'غير مصرح');

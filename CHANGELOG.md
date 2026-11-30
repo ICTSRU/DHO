@@ -1,5 +1,11 @@
 # CHANGELOG — منصة استلام وتسليم الأجهزة (Device Handover Platform)
 
+## v1.3 — 2026-11-30
+- أتمتة الإصدار والنشر: كل دفع (push) إلى main يرفع رقم الإصدار تلقائياً (x.9 ← (x+1).0) ويحدّث Code.gs و index.html و README و SETUP و CHANGELOG من رسائل الـ commits، ثم ينشر Apps Script على رابط /exec نفسه، وينشئ وسم vX.Y و GitHub Release مع الحزمة DeviceHandover_vX.Y.zip.
+- ترحيل تلقائي للبيانات: تُشغَّل setup() تلقائياً مرة واحدة عند أول دخول بعد كل إصدار جديد (لا حاجة لتشغيلها يدوياً).
+- تصحيح روابط الشعارات إلى ictsru.github.io/brand/logos/ وتضمين الشعارات الرسمية في assets/logos/ لصفحة الدخول.
+- إضافة scripts/release.py و .github/workflows/release.yml و .gitignore.
+
 ## v1.2 — 2026-11-30
 - تثبيت رابط تطبيق الويب المنشور في صفحة الدخول `index.html`:
   `https://script.google.com/a/macros/sr.edu.sa/s/AKfycbxULFoQeOQt7EYyLcrP_-jf_Azv0w5XIsznCz8HhnGr2jY9GLjZopXiKDV9lTFl3EAy4w/exec`
