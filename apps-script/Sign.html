@@ -11,7 +11,7 @@
 <div class="sru-tech-bg hero">
   <div><div class="t1">التوقيع الإلكتروني <span class="badge en" id="verBadge"></span></div>
   <div class="t2">منصة استلام وتسليم الأجهزة — رابط توقيع آمن مرتبط بحسابك الجامعي</div></div>
-  <div class="userchip" id="userChip"></div>
+  <div class="row"><a class="userchip" id="mySigLink" style="color:#fff;text-decoration:none" target="_top">✍️ توقيعي</a><div class="userchip" id="userChip"></div></div>
 </div>
 <main id="main"><div class="card"><div class="empty">جارٍ التحقق من رابط التوقيع…</div></div></main>
 <div id="ftr"></div>
@@ -22,6 +22,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('#ftr').innerHTML = brandFooter(BOOT.config, BOOT.version);
   $('#verBadge').textContent = 'v' + BOOT.version;
   $('#userChip').textContent = BOOT.email;
+  google.script.run.withSuccessHandler(u => $('#mySigLink').href = u + '?page=mysig').getAppUrl();
   const M = $('#main');
   try {
     const r = await api('getSignRequest', BOOT.token);
@@ -35,12 +36,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       '<div class="card"><div id="sg"></div><label class="row" style="gap:6px;margin-top:12px;font-size:13px"><input type="checkbox" id="ack" style="width:auto"> اطّلعت على المحضر والإقرار الوارد فيه وأوافق عليه</label>' +
       '<div class="row" style="margin-top:12px"><span class="hint">يُوثَّق التوقيع بحسابك الجامعي والختم الزمني وبصمة SHA-256.</span><span class="spacer"></span><button class="btn" id="go">اعتماد التوقيع</button></div></div>';
     $('#doc').srcdoc = r.html;
-    const box = SigBox($('#sg'), { title: s.RoleAr, me: BOOT.email, savedUrl: () => r.saved, allowRemote: false, getSigner: () => ({ name: s.SignerName, email: s.SignerEmail }) });
+    const box = SigBox($('#sg'), { title: s.RoleAr, me: BOOT.email, savedUrl: () => r.saved, allowRemote: false, drawLabel: 'رسم التوقيع الآن', getSigner: () => ({ name: s.SignerName, email: s.SignerEmail }) });
     $('#go').onclick = async () => {
       try {
         if (!$('#ack').checked) throw new Error('يرجى تأكيد الاطلاع والموافقة');
         const v = box.value(); busy(true, 'جارٍ اعتماد التوقيع…');
-        await api('submitRemoteSignature', BOOT.token, v); busy(false);
+        await api('submitRemoteSignature', BOOT.token, v);
+        if (v.saveAsMine && v.dataUrl) { try { await api('saveMySignature', v.dataUrl); } catch (e) { } }
+        busy(false);
         M.innerHTML = msg('تم التوقيع بنجاح', 'تم توثيق توقيعك على المعاملة ' + esc(s.TxnID) + '. ستصلك نسخة PDF عند اكتمال جميع التواقيع.', true);
       } catch (e) { busy(false); toast(e.message, 'err'); }
     };

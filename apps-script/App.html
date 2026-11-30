@@ -181,6 +181,11 @@ function addDevRow(d) {
   tb.appendChild(tr); renum();
 }
 function renum() { $$('#devBody tr').forEach((tr, i) => tr.querySelector('.no').textContent = i + 1); }
+async function keepMine(vals) {
+  const v = (vals || []).find(x => x && x.saveAsMine && x.dataUrl);
+  if (!v) return;
+  try { S.saved = await api('saveMySignature', v.dataUrl); renderMySig(); [sgReq, sgApp, sgDel, sgRec, sgRet, sgRcv].forEach(b => b && b.refresh()); } catch (e) { toast(e.message, 'err'); }
+}
 function purposeValue() {
   const v = $('#purposeSel').value;
   if (v !== '__other') return v;
@@ -217,6 +222,7 @@ async function submitNew(ev) {
     if (p.approvalRequired) p.signatures.APPROVER = sgApp.value();
     busy(true, 'جارٍ حفظ المعاملة وإنشاء مجلدها والتواقيع…');
     const r = await api('saveHandover', p);
+    await keepMine(Object.values(p.signatures));
     busy(false);
     toast('تم إصدار المعاملة ' + r.TxnID + ' · طلب الصرف رقم ' + r.RequisitionNo + ' — ' + STATUS_AR[r.Status], 'ok');
     S.nextReqNo = String(Number(r.RequisitionNo) + 1).padStart(String(r.RequisitionNo).length, '0');
@@ -288,6 +294,7 @@ async function submitReturn(ev) {
     };
     busy(true, 'جارٍ حفظ الإرجاع…');
     const r = await api('startReturn', p);
+    await keepMine(Object.values(p.signatures));
     busy(false);
     toast('تم تسجيل الإرجاع ' + r.TxnID + ' — ' + STATUS_AR[r.Status], 'ok');
     $('#retTxn').value = ''; await reload(); openTxn(r.TxnID);
@@ -463,38 +470,11 @@ function mySigMode() { return ($('input[name=mySigMode]:checked') || {}).value |
 /** Uploaded image -> transparent, trimmed PNG (max 900×300) suitable for documents. */
 function processSigImage() {
   if (!upImg) return;
-  const maxW = 1400, sc = Math.min(1, maxW / upImg.naturalWidth);
-  const w = Math.round(upImg.naturalWidth * sc), h = Math.round(upImg.naturalHeight * sc);
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const x = c.getContext('2d'); x.drawImage(upImg, 0, 0, w, h);
-  const id = x.getImageData(0, 0, w, h), d = id.data;
-  let minX = w, minY = h, maxX = -1, maxY = -1;
-  const rmBg = $('#mySigBg').checked;
-  for (let i = 0; i < d.length; i += 4) {
-    const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-    if (rmBg) {
-      if (lum > 225) d[i + 3] = 0;
-      else if (lum > 160) d[i + 3] = Math.round(d[i + 3] * (225 - lum) / 65);
-    }
-    if (d[i + 3] > 20) { const p = i / 4, px = p % w, py = (p / w) | 0; if (px < minX) minX = px; if (px > maxX) maxX = px; if (py < minY) minY = py; if (py > maxY) maxY = py; }
-  }
-  if (maxX < 0) { upData = ''; $('#mySigPrevWrap').classList.add('hidden'); return toast('لم يُعثر على توقيع واضح في الصورة', 'err'); }
-  x.putImageData(id, 0, 0);
-  const pad = 8; minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad); maxX = Math.min(w - 1, maxX + pad); maxY = Math.min(h - 1, maxY + pad);
-  const cw = maxX - minX + 1, ch = maxY - minY + 1, s2 = Math.min(1, 900 / cw, 300 / ch);
-  const o = document.createElement('canvas'); o.width = Math.round(cw * s2); o.height = Math.round(ch * s2);
-  o.getContext('2d').drawImage(c, minX, minY, cw, ch, 0, 0, o.width, o.height);
-  upData = o.toDataURL('image/png');
+  upData = sigFromImage(upImg, $('#mySigBg').checked);
+  if (!upData) { $('#mySigPrevWrap').classList.add('hidden'); return toast('لم يُعثر على توقيع واضح في الصورة', 'err'); }
   $('#mySigPrev').src = upData; $('#mySigPrevWrap').classList.remove('hidden'); $('#mySigDrop').classList.add('hidden');
 }
-function loadSigFile(f) {
-  if (!f) return;
-  if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return toast('الملف يجب أن يكون صورة PNG أو JPG', 'err');
-  if (f.size > 5 * 1024 * 1024) return toast('حجم الصورة يتجاوز 5MB', 'err');
-  const r = new FileReader();
-  r.onload = () => { const im = new Image(); im.onload = () => { upImg = im; processSigImage(); }; im.onerror = () => toast('تعذر قراءة الصورة', 'err'); im.src = r.result; };
-  r.readAsDataURL(f);
-}
+function loadSigFile(f) { readImageFile(f).then(im => { upImg = im; processSigImage(); }).catch(e => toast(e.message, 'err')); }
 function resetUpload() { upImg = null; upData = ''; $('#mySigFile').value = ''; $('#mySigPrevWrap').classList.add('hidden'); $('#mySigDrop').classList.remove('hidden'); }
 function buildMySig() {
   myPad = SigPad($('#mySigCanvas'));

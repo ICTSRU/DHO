@@ -192,6 +192,7 @@ function doGet(e) {
   if (!email || !isDomain_(email)) return page_('Denied', { reason: 'domain', email: email || '' }, 'غير مصرح');
   logAccess_(email, p.sign ? 'sign-link' : 'app');
   if (p.sign) return page_('Sign', { token: String(p.sign), email: email }, 'توقيع إلكتروني');
+  if (p.page === 'mysig') return page_('MySig', { email: email, name: nameOf_(email) }, 'توقيعي');
   const role = roleOf_(email);
   if (!role) return page_('Denied', { reason: 'list', email: email }, 'طلب صلاحية');
   return page_('Index', { email: email, role: role, name: nameOf_(email) }, CONFIG.APP_TITLE);
@@ -207,6 +208,7 @@ function page_(file, data, title) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
+function getAppUrl() { return ScriptApp.getService().getUrl(); }
 function include(f) { return HtmlService.createHtmlOutputFromFile(f).getContent(); }
 
 function publicConfig_() {
@@ -848,7 +850,8 @@ function sendSignRequest_(rec, t) {
     '<p>مطلوب توقيعكم الإلكتروني بصفتكم <b>' + esc_(ROLE_AR[rec.Role]) + '</b> على ' + what + ' رقم <b>' + esc_(rec.TxnID) + '</b>.</p>' +
     (t ? '<p>المستلم: ' + esc_(t.RecipientName) + ' — ' + esc_(t.RecipientDept) + '<br>الأجهزة: ' + esc_(t.DevicesSummary) + '</p>' : '') +
     '<p style="margin:22px 0"><a href="' + url + '" style="background:#501e8c;color:#fff;padding:11px 22px;border-radius:4px;text-decoration:none;font-weight:bold">مراجعة المحضر والتوقيع</a></p>' +
-    '<p style="color:#6b5a80;font-size:12px">لا يمكن فتح الرابط إلا بعد الدخول بحسابكم الجامعي ' + esc_(rec.SignerEmail) + '.</p>';
+    '<p style="color:#6b5a80;font-size:12px">لا يمكن فتح الرابط إلا بعد الدخول بحسابكم الجامعي ' + esc_(rec.SignerEmail) + '.</p>' +
+    '<p style="color:#6b5a80;font-size:12px">يمكنكم رسم توقيعكم أو رفع صورته وحفظه مسبقاً من صفحة <a href="' + mySigUrl_() + '">توقيعي</a> لاستخدامه في أي توقيع لاحق.</p>';
   sendMail_(rec.SignerEmail, 'طلب توقيع إلكتروني — ' + what + ' ' + rec.TxnID, mailWrap_('طلب توقيع إلكتروني', body));
 }
 
@@ -1115,6 +1118,13 @@ function saveMySignature(dataUrl) {
   } else append_('SavedSignatures', { Email: email, Name: nameOf_(email), FileId: file.getId(), UpdatedAt: nowIso_() });
   return savedSigDataUrl_(email);
 }
+/** Available to every @sr.edu.sa account (no platform role needed). */
+function getMySignature() {
+  const email = currentEmail_();
+  if (!email || !isDomain_(email)) throw new Error('غير مصرح');
+  return { email: email, saved: savedSigDataUrl_(email) };
+}
+function mySigUrl_() { return ScriptApp.getService().getUrl() + '?page=mysig'; }
 function deleteMySignature() {
   const email = currentEmail_();
   const r = readAll_('SavedSignatures').find(function (x) { return lc_(x.Email) === email; });
