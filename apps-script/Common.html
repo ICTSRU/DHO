@@ -1,0 +1,123 @@
+<script>
+/* Shared helpers: API wrapper, signature pad, signature box, UI utilities */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function api(fn, ...a) {
+  return new Promise((res, rej) => {
+    google.script.run.withSuccessHandler(res).withFailureHandler(e => rej(e && e.message ? e : new Error(String(e))))[fn](...a);
+  });
+}
+function toast(msg, type) {
+  let h = $('#toast'); if (!h) { h = document.createElement('div'); h.id = 'toast'; document.body.appendChild(h); }
+  const d = document.createElement('div'); d.className = type || ''; d.textContent = msg; h.appendChild(d);
+  setTimeout(() => d.remove(), type === 'err' ? 7000 : 4200);
+}
+function busy(on, msg) {
+  let b = $('#busy');
+  if (on) {
+    if (!b) { b = document.createElement('div'); b.id = 'busy'; document.body.appendChild(b); }
+    b.innerHTML = '<div class="spin"></div><div>' + esc(msg || 'جارٍ المعالجة…') + '</div>';
+  } else if (b) b.remove();
+}
+const STATUS_AR = { PENDING_HANDOVER: 'بانتظار توقيع التسليم', ISSUED: 'مُسلَّم — عهدة نشطة', PENDING_RETURN: 'بانتظار توقيع الإرجاع', RETURNED: 'مُعاد', CANCELLED: 'ملغاة' };
+const ROLE_AR = { REQUESTER: 'مقدم الطلب — Requester', APPROVER: 'الاعتماد — Authorized Approval', DELIVERER: 'المُسلِّم — Issued By', RECIPIENT: 'المستلم — Received By', RETURNER: 'المُعيد (المستلم)', RECEIVER: 'المُستلِم عند الإرجاع (تقنية المعلومات)' };
+const METHOD_AR = { IN_PERSON: 'حضوري', SAVED: 'محفوظ', REMOTE: 'عن بُعد' };
+const STAGE_AR = { HANDOVER: 'التسليم', RETURN: 'الإرجاع' };
+function d10(x) { return x ? String(x).slice(0, 10) : ''; }
+function dt16(x) { return x ? String(x).replace('T', ' ').slice(0, 16) : ''; }
+function today() { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+function chip(st) { return '<span class="chip st-' + esc(st) + '">' + esc(STATUS_AR[st] || st) + '</span>'; }
+
+const PADS = [];
+function SigPad(canvas) {
+  const ctx = canvas.getContext('2d');
+  let drawing = false, empty = true, last = null, w = 0;
+  function setup() {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || r.width === w) return;
+    const ratio = Math.max(window.devicePixelRatio || 1, 1);
+    const prev = empty ? null : canvas.toDataURL();
+    w = r.width;
+    canvas.width = r.width * ratio; canvas.height = r.height * ratio;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.lineWidth = 2.3; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#1b1464';
+    if (prev) { const img = new Image(); img.onload = () => ctx.drawImage(img, 0, 0, r.width, r.height); img.src = prev; }
+  }
+  const pos = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  canvas.addEventListener('pointerdown', e => { setup(); drawing = true; last = pos(e); try { canvas.setPointerCapture(e.pointerId); } catch (x) { } e.preventDefault(); });
+  canvas.addEventListener('pointermove', e => {
+    if (!drawing) return; const p = pos(e);
+    ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p; empty = false; e.preventDefault();
+  });
+  ['pointerup', 'pointercancel'].forEach(t => canvas.addEventListener(t, () => drawing = false));
+  const api = {
+    clear() { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.restore(); empty = true; },
+    isEmpty: () => empty, toDataURL: () => canvas.toDataURL('image/png'), resize: setup
+  };
+  PADS.push(api);
+  setTimeout(setup, 50);
+  return api;
+}
+window.addEventListener('resize', () => PADS.forEach(p => p.resize()));
+function resizePads() { setTimeout(() => PADS.forEach(p => p.resize()), 30); }
+
+/** Signature box with method selection: in-person draw · saved signature · remote request by e-mail.
+ *  o = {title, getSigner()->{name,email}, me, savedUrl()->dataUrl, allowRemote} */
+function SigBox(host, o) {
+  const id = 'sg' + Math.random().toString(36).slice(2, 8);
+  host.innerHTML = '<div class="sigbox"><div class="sig-h"><b>' + esc(o.title) + '</b><span class="sig-who"></span></div>' +
+    '<div class="sig-methods">' +
+    '<label><input type="radio" name="' + id + '" value="draw" checked> توقيع حضوري الآن على هذا الجهاز</label>' +
+    '<label class="m-saved"><input type="radio" name="' + id + '" value="saved"> استخدام توقيعي المحفوظ</label>' +
+    (o.allowRemote !== false ? '<label class="m-email"><input type="radio" name="' + id + '" value="email"> إرسال طلب توقيع إلكتروني إلى بريد الموقّع</label>' : '') +
+    '</div>' +
+    '<div class="sig-draw"><canvas class="sig-canvas"></canvas><div class="sig-tools"><span>وقّع داخل المربع بالفأرة أو اللمس</span><button type="button" class="btn sm ghost sig-clear">مسح</button></div></div>' +
+    '<div class="sig-saved hidden"><img alt="التوقيع المحفوظ"><div class="hint">متاح فقط عندما يكون الموقّع هو صاحب الحساب الحالي.</div></div>' +
+    '<div class="sig-email hidden"><div class="hint">سيُرسل رابط توقيع آمن إلى البريد الجامعي للموقّع، ولا يُفتح إلا بالدخول بالحساب نفسه. تبقى المعاملة «بانتظار التوقيع» حتى يوقّع.</div></div></div>';
+  const box = host.firstElementChild;
+  const pad = SigPad($('.sig-canvas', box));
+  const method = () => ($('input[name=' + id + ']:checked', box) || {}).value || 'draw';
+  const signer = () => (o.getSigner ? o.getSigner() : {}) || {};
+  function refresh() {
+    const s = signer();
+    const sv = o.savedUrl ? o.savedUrl() : '';
+    const canSaved = !!sv && !!s.email && s.email.toLowerCase() === String(o.me || '').toLowerCase();
+    $('.m-saved', box).classList.toggle('hidden', !canSaved);
+    if (!canSaved && method() === 'saved') $('input[value=draw]', box).checked = true;
+    const m = method();
+    $('.sig-draw', box).classList.toggle('hidden', m !== 'draw');
+    $('.sig-saved', box).classList.toggle('hidden', m !== 'saved');
+    $('.sig-email', box).classList.toggle('hidden', m !== 'email');
+    if (m === 'saved') $('.sig-saved img', box).src = sv;
+    if (m === 'draw') pad.resize();
+    $('.sig-who', box).textContent = s.name ? s.name + (s.email ? ' · ' + s.email : '') : '';
+  }
+  box.addEventListener('change', refresh);
+  $('.sig-clear', box).onclick = () => pad.clear();
+  refresh();
+  return {
+    refresh,
+    value() {
+      const m = method(), s = signer();
+      if (m === 'draw') { if (pad.isEmpty()) throw new Error('التوقيع مطلوب: ' + o.title); return { method: 'draw', dataUrl: pad.toDataURL() }; }
+      if (m === 'saved') return { method: 'saved' };
+      if (!s.email) throw new Error('أدخل البريد الجامعي للموقّع لإرسال طلب التوقيع: ' + o.title);
+      return { method: 'email' };
+    },
+    reset() { pad.clear(); $('input[value=draw]', box).checked = true; refresh(); }
+  };
+}
+
+function brandHeader(cfg, sub) {
+  const L = cfg.logos;
+  return '<div class="brandbar"><img src="' + L.sru + '" alt="جامعة سليمان الراجحي" onerror="this.outerHTML=\'<span class=ph>جامعة سليمان الراجحي</span>\'">' +
+    '<img src="' + L.ictd + '" alt="ICTD" onerror="this.outerHTML=\'<span class=ph>ICTD</span>\'"></div>';
+}
+function brandFooter(cfg, version) {
+  return '<footer class="sru-tech-bg-dark">' +
+    '<div>' + esc(cfg.appTitle) + ' · <span class="en">' + esc(cfg.appTitleEn) + '</span> <span class="badge en">v' + esc(version) + '</span><br>الإدارة التنفيذية للاتصالات وتقنية المعلومات — جامعة سليمان الراجحي</div>' +
+    '<div class="row"><div class="sup">For Support<br><a href="mailto:' + cfg.support + '">' + cfg.support + '</a></div>' +
+    '<a class="itoc" href="' + cfg.formsHub + '" target="_blank" title="ITOC Forms Hub"><img src="' + cfg.logos.itoc + '" alt="ITOC" onerror="this.outerHTML=\'<b>ITOC</b>\'"></a></div></footer>';
+}
+</script>

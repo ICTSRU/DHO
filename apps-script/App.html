@@ -1,0 +1,432 @@
+<script>
+/* ===================== App state ===================== */
+const S = { me: BOOT.email, role: BOOT.role, name: BOOT.name, lists: { DeviceTypes: [], Departments: [], Conditions: [], Units: [] }, users: [], saved: '', settings: {}, txns: [], devices: [], sigs: [] };
+const RANK = { Viewer: 1, Editor: 2, Admin: 3 };
+const can = r => RANK[S.role] >= RANK[r];
+let sgReq, sgApp, sgDel, sgRec, sgRet, sgRcv, myPad;
+
+/* ===================== Init ===================== */
+document.addEventListener('DOMContentLoaded', init);
+async function init() {
+  $('#hdr').innerHTML = brandHeader(BOOT.config);
+  $('#ftr').innerHTML = brandFooter(BOOT.config, BOOT.version);
+  $('#verBadge').textContent = 'v' + BOOT.version;
+  $('#userChip').textContent = S.name + ' · ' + S.me + ' · ' + S.role;
+  $$('#tabs button').forEach(b => {
+    if (b.dataset.min && !can(b.dataset.min)) b.classList.add('hidden');
+    b.onclick = () => show(b.dataset.v);
+  });
+  icons();
+  busy(true, 'جارٍ تحميل المنصة…');
+  try {
+    const b = await api('getBootstrap');
+    S.lists = b.lists; S.users = b.users; S.saved = b.saved; S.settings = b.settings;
+    $('#lnkFolder').href = b.folderUrl; $('#lnkSheet').href = b.sheetUrl;
+    if (!can('Admin')) $('#lnkSheet').classList.add('hidden');
+    fillLists();
+    buildNew(); buildReturn(); buildMySig(); bindFilters();
+    await reload();
+  } catch (e) { toast(e.message, 'err'); }
+  busy(false);
+}
+function icons() { try { lucide.createIcons(); } catch (e) { } }
+function show(v) {
+  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  $$('main > section').forEach(s => s.classList.toggle('hidden', s.id !== 'v-' + v));
+  if (v === 'adm') loadAdmin();
+  if (v === 'rep') renderReports();
+  if (v === 'sigs') renderSigs();
+  if (v === 'ret') fillRetSelect();
+  resizePads(); window.scrollTo(0, 0);
+}
+async function reload() {
+  const d = await api('listTransactions');
+  S.txns = d.txns.sort((a, b) => String(b.CreatedAt).localeCompare(String(a.CreatedAt)));
+  S.devices = d.devices; S.sigs = d.sigs;
+  renderDash(); renderRegister(); renderSigs(); fillRetSelect();
+  if (!$('#v-rep').classList.contains('hidden')) renderReports();
+}
+function fillLists() {
+  $('#dlDept').innerHTML = S.lists.Departments.map(d => '<option value="' + esc(d) + '">').join('');
+  $('#dlUsers').innerHTML = S.users.map(u => '<option value="' + esc(u.name || u.email) + '">').join('');
+  $('#qStatus').innerHTML = '<option value="">الكل</option><option value="OVERDUE">متأخرة عن الإرجاع</option>' + Object.keys(STATUS_AR).map(k => '<option value="' + k + '">' + STATUS_AR[k] + '</option>').join('');
+  $('#qType').innerHTML = '<option value="">الكل</option>' + S.lists.DeviceTypes.map(t => '<option>' + esc(t) + '</option>').join('');
+}
+function devsOf(id) { return S.devices.filter(d => d.TxnID === id).sort((a, b) => a.LineNo - b.LineNo); }
+function isOverdue(t) { return t.Status === 'ISSUED' && t.ExpectedReturnDate && d10(t.ExpectedReturnDate) < today(); }
+function userEmailByName(n) { const u = S.users.find(x => (x.name || x.email) === n); return u ? u.email : ''; }
+
+/* ===================== Dashboard ===================== */
+function renderDash() {
+  const T = S.txns.filter(t => t.Status !== 'CANCELLED');
+  const active = T.filter(t => t.Status === 'ISSUED' || t.Status === 'PENDING_RETURN');
+  const out = S.devices.filter(d => active.some(t => t.TxnID === d.TxnID)).length;
+  const pend = S.sigs.filter(s => s.Status === 'PENDING');
+  const over = T.filter(isOverdue);
+  $('#dashKpis').innerHTML = kpi(T.length, 'إجمالي المعاملات', '') + kpi(active.length, 'عُهد نشطة', 'b') + kpi(out, 'أجهزة لدى المستخدمين', 'b') +
+    kpi(pend.length, 'تواقيع معلّقة', 'w') + kpi(over.length, 'عُهد متأخرة', 'e') + kpi(T.filter(t => t.Status === 'RETURNED').length, 'عُهد مُعادة', 'o');
+  $('#dashPending').innerHTML = pend.length ? tbl(['المعاملة', 'المرحلة', 'الدور', 'الموقّع', 'منذ'], pend.slice(0, 10).map(s => ({ id: s.TxnID, c: [s.TxnID, STAGE_AR[s.Stage], ROLE_AR[s.Role], esc(s.SignerName), dt16(s.RequestedAt)] }))) : '<div class="empty">لا توجد تواقيع معلّقة ✔</div>';
+  $('#dashOverdue').innerHTML = over.length ? tbl(['المعاملة', 'المستلم', 'الإدارة', 'موعد الإرجاع'], over.map(t => ({ id: t.TxnID, c: [t.TxnID, esc(t.RecipientName), esc(t.RecipientDept), '<span class="chip over">' + d10(t.ExpectedReturnDate) + '</span>'] }))) : '<div class="empty">لا توجد عُهد متأخرة ✔</div>';
+  $('#dashRecent').innerHTML = T.length ? txnTable(T.slice(0, 8)) : '<div class="empty">لا توجد معاملات بعد — ابدأ من «تسليم جهاز».</div>';
+  bindRowClicks('#v-dash');
+}
+function kpi(v, l, c) { return '<div class="kpi ' + c + '"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>'; }
+function tbl(head, rows) {
+  return '<table class="t"><thead><tr>' + head.map(h => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>' +
+    rows.map(r => '<tr class="click" data-id="' + esc(r.id) + '">' + r.c.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+}
+function txnTable(list) {
+  return tbl(['رقم المعاملة', 'المستلم', 'الإدارة', 'الأجهزة', 'تاريخ التسليم', 'الإرجاع المتوقع', 'الحالة'], list.map(t => ({
+    id: t.TxnID, c: ['<b class="en">' + esc(t.TxnID) + '</b>', esc(t.RecipientName), esc(t.RecipientDept),
+      '<small>' + esc(t.DevicesSummary) + '</small>', d10(t.HandoverDate), isOverdue(t) ? '<span class="chip over">' + d10(t.ExpectedReturnDate) + '</span>' : (d10(t.ExpectedReturnDate) || '—'), chip(t.Status)]
+  })));
+}
+function bindRowClicks(scope) { $$(scope + ' tr.click').forEach(tr => tr.onclick = () => openTxn(tr.dataset.id)); }
+
+/* ===================== New handover ===================== */
+function buildNew() {
+  const f = $('#fNew');
+  f.handoverDate.value = today();
+  f.d_name.value = S.name; f.d_email.value = S.me;
+  f.d_name.addEventListener('change', () => { const e = userEmailByName(f.d_name.value); if (e) f.d_email.value = e; sgDel.refresh(); });
+  ['d_email'].forEach(n => f[n].addEventListener('input', () => sgDel.refresh()));
+  ['r_name', 'r_email'].forEach(n => f[n].addEventListener('input', () => sgRec.refresh()));
+  sgDel = SigBox($('#sgDel'), { title: 'توقيع المُسلِّم (تقنية المعلومات)', me: S.me, savedUrl: () => S.saved, getSigner: () => ({ name: f.d_name.value, email: f.d_email.value.trim() }) });
+  sgRec = SigBox($('#sgRec'), { title: 'توقيع المستلم — Received By', me: S.me, savedUrl: () => S.saved, getSigner: () => ({ name: f.r_name.value, email: f.r_email.value.trim() }) });
+  sgReq = SigBox($('#sgReq'), { title: 'توقيع مقدم الطلب — Requester', me: S.me, savedUrl: () => S.saved, getSigner: () => ({ name: f.rq_name.value, email: f.rq_email.value.trim() }) });
+  sgApp = SigBox($('#sgApp'), { title: 'توقيع الاعتماد — Authorized Approval', me: S.me, savedUrl: () => S.saved, getSigner: () => ({ name: f.ap_name.value, email: f.ap_email.value.trim() }) });
+  ['rq_name', 'rq_email'].forEach(n => f[n].addEventListener('input', () => sgReq.refresh()));
+  ['ap_name', 'ap_email'].forEach(n => f[n].addEventListener('input', () => sgApp.refresh()));
+  f.ap_name.setAttribute('list', 'dlUsers');
+  f.ap_name.addEventListener('change', () => { const e = userEmailByName(f.ap_name.value); if (e) f.ap_email.value = e; sgApp.refresh(); });
+  $('#reqSame').onchange = $('#appReq').onchange = toggleReqApp;
+  toggleReqApp();
+  addDevRow();
+  $('#addDev').onclick = () => addDevRow();
+  $('#resetNew').onclick = () => resetNew();
+  f.onsubmit = submitNew;
+}
+function toggleReqApp() {
+  const same = $('#reqSame').checked, app = $('#appReq').checked;
+  $('#reqFields').classList.toggle('hidden', same); $('#sgReq').classList.toggle('hidden', same);
+  $('#appFields').classList.toggle('hidden', !app); $('#sgApp').classList.toggle('hidden', !app);
+  resizePads();
+}
+function addDevRow(d) {
+  d = d || {};
+  const tb = $('#devBody'), tr = document.createElement('tr');
+  const opt = (arr, v) => arr.map(x => '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>').join('');
+  tr.innerHTML = '<td class="no"></td><td><input data-k="itemCode" class="en" style="min-width:90px"></td><td><select data-k="type"><option value="">— اختر —</option>' + opt(S.lists.DeviceTypes, d.type) + '</select></td>' +
+    '<td><input data-k="brand"></td><td><input data-k="model"></td><td><input data-k="serial" class="en"></td><td><input data-k="asset" class="en"></td>' +
+    '<td><select data-k="unit">' + opt(S.lists.Units, d.unit || S.lists.Units[0]) + '</select></td>' +
+    '<td><input data-k="qtyReq" type="number" min="1" value="1" style="width:64px"></td><td><input data-k="qtyIssued" type="number" min="0" value="1" style="width:64px"></td>' +
+    '<td><input data-k="accessories" placeholder="شاحن، حقيبة…"></td><td><select data-k="condition">' + opt(S.lists.Conditions, d.condition || S.lists.Conditions[0]) + '</select></td>' +
+    '<td><input data-k="remarks"></td>' +
+    '<td><button type="button" class="btn red sm">✕</button></td>';
+  tr.querySelector('.btn').onclick = () => { if ($$('#devBody tr').length > 1) { tr.remove(); renum(); } };
+  const qr = tr.querySelector('[data-k=qtyReq]'), qi = tr.querySelector('[data-k=qtyIssued]');
+  qr.addEventListener('input', () => { if (!qi.dataset.touched) qi.value = qr.value; });
+  qi.addEventListener('input', () => qi.dataset.touched = '1');
+  tb.appendChild(tr); renum();
+}
+function renum() { $$('#devBody tr').forEach((tr, i) => tr.querySelector('.no').textContent = i + 1); }
+function resetNew() {
+  const f = $('#fNew'); f.reset(); f.handoverDate.value = today(); f.d_name.value = S.name; f.d_email.value = S.me;
+  $('#devBody').innerHTML = ''; addDevRow(); [sgDel, sgRec, sgReq, sgApp].forEach(b => b.reset()); $('#ackNew').checked = false;
+  $('#reqSame').checked = true; $('#appReq').checked = true; toggleReqApp();
+}
+async function submitNew(ev) {
+  ev.preventDefault();
+  const f = ev.target;
+  try {
+    if (!$('#ackNew').checked) throw new Error('يرجى تأكيد اطلاع المستلم على الإقرار');
+    const devices = $$('#devBody tr').map(tr => { const o = {}; $$('[data-k]', tr).forEach(i => o[i.dataset.k] = i.value.trim()); return o; });
+    const p = {
+      recipient: { name: f.r_name.value.trim(), empId: f.r_empId.value.trim(), email: f.r_email.value.trim(), mobile: f.r_mobile.value.trim(), dept: f.r_dept.value.trim(), jobTitle: f.r_jobTitle.value.trim() },
+      handoverDate: f.handoverDate.value, handoverType: f.handoverType.value, expectedReturnDate: f.expectedReturnDate.value, purpose: f.purpose.value.trim(), notes: f.notes.value.trim(),
+      deliverer: { name: f.d_name.value.trim(), email: f.d_email.value.trim(), empId: f.d_empId.value.trim() },
+      costCenter: f.costCenter.value.trim(), requisitionNo: f.requisitionNo.value.trim(),
+      requester: { sameAsRecipient: $('#reqSame').checked, name: f.rq_name.value.trim(), email: f.rq_email.value.trim(), empId: f.rq_empId.value.trim() },
+      approvalRequired: $('#appReq').checked,
+      approver: { name: f.ap_name.value.trim(), title: f.ap_title.value.trim(), email: f.ap_email.value.trim() },
+      devices, signatures: { DELIVERER: sgDel.value(), RECIPIENT: sgRec.value() }
+    };
+    if (!p.requester.sameAsRecipient) p.signatures.REQUESTER = sgReq.value();
+    if (p.approvalRequired) p.signatures.APPROVER = sgApp.value();
+    busy(true, 'جارٍ حفظ المعاملة وإنشاء مجلدها والتواقيع…');
+    const r = await api('saveHandover', p);
+    busy(false);
+    toast('تم إصدار المعاملة ' + r.TxnID + ' — ' + STATUS_AR[r.Status], 'ok');
+    resetNew(); await reload(); openTxn(r.TxnID);
+  } catch (e) { busy(false); toast(e.message, 'err'); }
+}
+
+/* ===================== Return ===================== */
+function buildReturn() {
+  const f = $('#fRet');
+  sgRet = SigBox($('#sgRet'), { title: 'توقيع المُعيد (المستلم)', me: S.me, savedUrl: () => S.saved, getSigner: () => ({ name: f.rt_name.value, email: f.rt_email.value.trim() }) });
+  sgRcv = SigBox($('#sgRcv'), { title: 'توقيع المُستلِم (تقنية المعلومات)', me: S.me, savedUrl: () => S.saved, getSigner: () => ({ name: f.rc_name.value, email: f.rc_email.value.trim() }) });
+  ['rt_name', 'rt_email'].forEach(n => f[n].addEventListener('input', () => sgRet.refresh()));
+  ['rc_email'].forEach(n => f[n].addEventListener('input', () => sgRcv.refresh()));
+  f.rc_name.addEventListener('change', () => { const e = userEmailByName(f.rc_name.value); if (e) f.rc_email.value = e; sgRcv.refresh(); });
+  $('#retSearch').oninput = fillRetSelect;
+  $('#retTxn').onchange = () => pickReturn($('#retTxn').value);
+  f.onsubmit = submitReturn;
+}
+function fillRetSelect(pre) {
+  const q = ($('#retSearch').value || '').toLowerCase();
+  const list = S.txns.filter(t => t.Status === 'ISSUED').filter(t => !q || [t.TxnID, t.RecipientName, t.RecipientDept, t.DevicesSummary].join(' ').toLowerCase().includes(q));
+  const cur = typeof pre === 'string' ? pre : $('#retTxn').value;
+  $('#retTxn').innerHTML = '<option value="">— اختر عهدة نشطة (' + list.length + ') —</option>' + list.map(t => '<option value="' + esc(t.TxnID) + '"' + (t.TxnID === cur ? ' selected' : '') + '>' + esc(t.TxnID + ' — ' + t.RecipientName + ' — ' + t.DevicesSummary).slice(0, 140) + '</option>').join('');
+  if (cur && list.some(t => t.TxnID === cur)) pickReturn(cur); else if (!cur) pickReturn('');
+}
+function pickReturn(id) {
+  const f = $('#fRet');
+  const t = S.txns.find(x => x.TxnID === id);
+  if (!t) { $('#retInfo').innerHTML = ''; f.classList.add('hidden'); return; }
+  $('#retInfo').innerHTML = '<div class="ackbox">المستلم: <b>' + esc(t.RecipientName) + '</b> — ' + esc(t.RecipientDept) + ' · تاريخ التسليم: ' + d10(t.HandoverDate) + ' · نوع العهدة: ' + esc(t.HandoverType) + (t.ExpectedReturnDate ? ' · الإرجاع المتوقع: ' + d10(t.ExpectedReturnDate) : '') + ' ' + chip(t.Status) + '</div>';
+  const opt = v => S.lists.Conditions.map(x => '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>').join('');
+  $('#retDevs').innerHTML = '<table class="t devtbl"><thead><tr><th>#</th><th>رمز الصنف</th><th>الجهاز</th><th>الرقم التسلسلي</th><th>رقم الأصل</th><th>الكمية</th><th>الملحقات</th><th>عند التسليم</th><th>الحالة عند الإرجاع</th><th>ملاحظات</th></tr></thead><tbody>' +
+    devsOf(id).map(d => '<tr data-line="' + d.LineNo + '"><td>' + d.LineNo + '</td><td class="en">' + esc(d.ItemCode) + '</td><td>' + esc([d.DeviceType, d.Brand, d.Model].filter(Boolean).join(' / ')) + '</td><td class="en">' + esc(d.SerialNumber) + '</td><td class="en">' + esc(d.AssetTag) + '</td><td>' + esc((d.QtyIssued || 1) + ' ' + (d.Unit || '')) + '</td><td>' + esc(d.Accessories) + '</td><td>' + esc(d.ConditionOut) + '</td><td><select data-k="condition">' + opt(d.ConditionOut) + '</select></td><td><input data-k="notes"></td></tr>').join('') + '</tbody></table>';
+  f.reset(); f.returnDate.value = today();
+  f.rt_name.value = t.RecipientName; f.rt_email.value = t.RecipientEmail || '';
+  f.rc_name.value = S.name; f.rc_email.value = S.me;
+  f.classList.remove('hidden'); sgRet.reset(); sgRcv.reset(); resizePads();
+}
+async function submitReturn(ev) {
+  ev.preventDefault();
+  const f = ev.target;
+  try {
+    const devices = {};
+    $$('#retDevs tr[data-line]').forEach(tr => devices[tr.dataset.line] = { condition: $('[data-k=condition]', tr).value, notes: $('[data-k=notes]', tr).value.trim() });
+    const p = {
+      txnId: $('#retTxn').value, returnDate: f.returnDate.value, accessoriesComplete: f.accessoriesComplete.value, notes: f.notes.value.trim(), devices,
+      returner: { name: f.rt_name.value.trim(), email: f.rt_email.value.trim() }, receiver: { name: f.rc_name.value.trim(), email: f.rc_email.value.trim() },
+      signatures: { RETURNER: sgRet.value(), RECEIVER: sgRcv.value() }
+    };
+    busy(true, 'جارٍ حفظ الإرجاع…');
+    const r = await api('startReturn', p);
+    busy(false);
+    toast('تم تسجيل الإرجاع ' + r.TxnID + ' — ' + STATUS_AR[r.Status], 'ok');
+    $('#retTxn').value = ''; await reload(); openTxn(r.TxnID);
+  } catch (e) { busy(false); toast(e.message, 'err'); }
+}
+
+/* ===================== Register ===================== */
+function bindFilters() {
+  ['qText', 'qStatus', 'qType', 'qDept', 'qFrom', 'qTo'].forEach(id => $('#' + id).addEventListener('input', renderRegister));
+  ['sgStatus', 'sgStage', 'sgText'].forEach(id => $('#' + id).addEventListener('input', renderSigs));
+  ['rFrom', 'rTo', 'rDept', 'rCC'].forEach(id => $('#' + id).addEventListener('input', renderReports));
+  $('#regRefresh').onclick = async () => { busy(true); try { await reload(); } catch (e) { toast(e.message, 'err'); } busy(false); };
+  $('#regCsv').onclick = () => csv('transactions', filtered(), ['TxnID', 'RequisitionNo', 'CostCenter', 'Status', 'RequesterName', 'ApproverName', 'RecipientName', 'RecipientEmployeeID', 'RecipientEmail', 'RecipientMobile', 'RecipientDept', 'RecipientJobTitle', 'HandoverType', 'Purpose', 'HandoverDate', 'ExpectedReturnDate', 'DevicesCount', 'DevicesSummary', 'DeliveredByName', 'HandoverCompletedAt', 'ReturnDate', 'ReturnedByName', 'ReceivedBackByName', 'AccessoriesComplete', 'ReturnCompletedAt', 'FolderUrl', 'HandoverPdfUrl', 'ReturnPdfUrl']);
+  $('#rPrint').onclick = () => window.print();
+  $('#rCsv').onclick = () => {
+    const ids = new Set(repTxns().map(t => t.TxnID));
+    const rows = S.devices.filter(d => ids.has(d.TxnID)).map(d => { const t = S.txns.find(x => x.TxnID === d.TxnID) || {}; return Object.assign({}, d, { Status: t.Status, RecipientName: t.RecipientName, RecipientDept: t.RecipientDept, CostCenter: t.CostCenter, HandoverDate: d10(t.HandoverDate), ReturnDate: d10(t.ReturnDate) }); });
+    csv('devices', rows, ['TxnID', 'LineNo', 'ItemCode', 'Unit', 'QtyRequested', 'QtyIssued', 'Remarks', 'CostCenter', 'DeviceType', 'Brand', 'Model', 'SerialNumber', 'AssetTag', 'Accessories', 'ConditionOut', 'ReturnCondition', 'Status', 'RecipientName', 'RecipientDept', 'HandoverDate', 'ReturnDate']);
+  };
+}
+function filtered() {
+  const q = $('#qText').value.trim().toLowerCase(), st = $('#qStatus').value, ty = $('#qType').value, dp = $('#qDept').value, fr = $('#qFrom').value, to = $('#qTo').value;
+  return S.txns.filter(t => {
+    if (st === 'OVERDUE' ? !isOverdue(t) : (st && t.Status !== st)) return false;
+    if (dp && t.RecipientDept !== dp) return false;
+    const dv = devsOf(t.TxnID);
+    if (ty && !dv.some(d => d.DeviceType === ty)) return false;
+    const hd = d10(t.HandoverDate);
+    if (fr && hd < fr) return false; if (to && hd > to) return false;
+    if (q) { const hay = [t.TxnID, t.RecipientName, t.RecipientEmployeeID, t.RecipientEmail, t.RecipientDept, t.DeliveredByName, t.CostCenter, t.RequisitionNo, t.RequesterName, t.ApproverName].concat(dv.map(d => d.SerialNumber + ' ' + d.AssetTag + ' ' + d.ItemCode + ' ' + d.Brand + ' ' + d.Model)).join(' ').toLowerCase(); if (!hay.includes(q)) return false; }
+    return true;
+  });
+}
+function renderRegister() {
+  const depts = [...new Set(S.txns.map(t => t.RecipientDept).filter(Boolean))].sort();
+  const keep = $('#qDept').value;
+  $('#qDept').innerHTML = '<option value="">الكل</option>' + depts.map(d => '<option' + (d === keep ? ' selected' : '') + '>' + esc(d) + '</option>').join('');
+  const rkeep = $('#rDept').value;
+  $('#rDept').innerHTML = '<option value="">الكل</option>' + depts.map(d => '<option' + (d === rkeep ? ' selected' : '') + '>' + esc(d) + '</option>').join('');
+  const ccs = [...new Set(S.txns.map(t => t.CostCenter).filter(Boolean))].sort();
+  const ckeep = $('#rCC').value;
+  $('#rCC').innerHTML = '<option value="">الكل</option>' + ccs.map(c => '<option' + (c === ckeep ? ' selected' : '') + '>' + esc(c) + '</option>').join('');
+  const L = filtered();
+  $('#regCount').textContent = L.length + ' معاملة';
+  $('#regTable').innerHTML = L.length ? txnTable(L) : '<div class="empty">لا توجد نتائج</div>';
+  bindRowClicks('#v-reg');
+}
+
+/* ===================== Transaction detail ===================== */
+async function openTxn(id) {
+  busy(true, 'جارٍ فتح المعاملة…');
+  try {
+    const d = await api('getDocHtml', id);
+    busy(false);
+    const t = d.txn;
+    $('#mTitle').textContent = 'المعاملة ' + t.TxnID + ' — ' + t.RecipientName;
+    let a = '<button class="btn ghost sm" id="mPrint"><i data-lucide="printer"></i>طباعة</button>' +
+      '<a class="btn ghost sm" target="_blank" href="' + esc(t.FolderUrl) + '"><i data-lucide="folder-open"></i>مجلد المعاملة</a>' +
+      (t.HandoverPdfUrl ? '<a class="btn ghost sm" target="_blank" href="' + esc(t.HandoverPdfUrl) + '"><i data-lucide="file-text"></i>PDF التسليم</a>' : '') +
+      (t.ReturnPdfUrl ? '<a class="btn ghost sm" target="_blank" href="' + esc(t.ReturnPdfUrl) + '"><i data-lucide="file-check"></i>PDF الإرجاع</a>' : '') +
+      (t.Status === 'ISSUED' && can('Editor') ? '<button class="btn blue sm" id="mRet"><i data-lucide="package-check"></i>بدء الإرجاع</button>' : '') +
+      (can('Admin') && ['RETURNED', 'CANCELLED'].indexOf(t.Status) < 0 ? '<button class="btn red sm" id="mCancel">إلغاء</button>' : '') +
+      (can('Admin') && (t.HandoverPdfUrl || t.ReturnPdfUrl) ? '<button class="btn ghost sm" id="mPdf">إعادة توليد PDF</button>' : '') +
+      '<button class="btn sm" id="mClose">✕</button>';
+    $('#mActions').innerHTML = a;
+    const pend = d.sigs.filter(s => s.Status === 'PENDING');
+    let sigHtml = '<table class="t"><thead><tr><th>المرحلة</th><th>الدور</th><th>الموقّع</th><th>الحالة</th><th>الطريقة</th><th>التاريخ</th><th></th></tr></thead><tbody>' +
+      d.sigs.map(s => '<tr><td>' + STAGE_AR[s.Stage] + '</td><td>' + ROLE_AR[s.Role] + '</td><td>' + esc(s.SignerName) + '<br><small class="en">' + esc(s.SignerEmail) + '</small></td><td>' +
+        (s.Status === 'SIGNED' ? '<span class="chip st-RETURNED">موقّع</span>' : '<span class="chip st-PENDING_HANDOVER">معلّق</span>') + '</td><td>' + (METHOD_AR[s.Method] || '—') + '</td><td>' + dt16(s.SignedAt || s.RequestedAt) + '</td><td class="row">' +
+        (s.Status === 'PENDING' && can('Editor') && t.Status !== 'CANCELLED' ? '<button class="btn sm" data-sign="' + s.Stage + '|' + s.Role + '">توقيع حضوري</button>' + (s.SignerEmail ? '<button class="btn ghost sm" data-resend="' + s.Stage + '|' + s.Role + '">إعادة إرسال الرابط</button>' : '') : '') + '</td></tr>').join('') + '</tbody></table>';
+    $('#mBody').innerHTML = '<div class="card" style="padding:10px 12px"><h3 style="margin-bottom:8px"><i data-lucide="pen-tool"></i>التواقيع ' + (pend.length ? '— <span class="chip st-PENDING_HANDOVER">' + pend.length + ' معلّق</span>' : '') + '</h3><div class="tw">' + sigHtml + '</div></div>' +
+      '<iframe class="docframe" id="docFrame"></iframe>';
+    $('#docFrame').srcdoc = d.html;
+    $('#modal').classList.remove('hidden'); icons();
+    $('#mClose').onclick = closeModal;
+    $('#mPrint').onclick = () => $('#docFrame').contentWindow.print();
+    if ($('#mRet')) $('#mRet').onclick = () => { closeModal(); show('ret'); fillRetSelect(t.TxnID); };
+    if ($('#mCancel')) $('#mCancel').onclick = async () => {
+      const reason = prompt('سبب الإلغاء:'); if (reason === null) return;
+      busy(true); try { await api('cancelTransaction', t.TxnID, reason); toast('تم الإلغاء', 'ok'); closeModal(); await reload(); } catch (e) { toast(e.message, 'err'); } busy(false);
+    };
+    if ($('#mPdf')) $('#mPdf').onclick = async () => { busy(true, 'جارٍ توليد PDF…'); try { await api('regeneratePdf', t.TxnID); toast('تم توليد PDF', 'ok'); } catch (e) { toast(e.message, 'err'); } busy(false); };
+    $$('[data-sign]', $('#mBody')).forEach(b => b.onclick = () => { const [st, ro] = b.dataset.sign.split('|'); signDialog(t.TxnID, st, ro, d.sigs.find(s => s.Stage === st && s.Role === ro)); });
+    $$('[data-resend]', $('#mBody')).forEach(b => b.onclick = async () => {
+      const [st, ro] = b.dataset.resend.split('|'); busy(true, 'جارٍ إرسال الرابط…');
+      try { await api('resendSignRequest', t.TxnID, st, ro); toast('أُرسل رابط التوقيع', 'ok'); } catch (e) { toast(e.message, 'err'); } busy(false);
+    });
+  } catch (e) { busy(false); toast(e.message, 'err'); }
+}
+function closeModal() { $('#modal').classList.add('hidden'); $('#mBody').innerHTML = ''; }
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+
+function signDialog(id, stage, role, s) {
+  $('#mTitle').textContent = 'توقيع حضوري — ' + ROLE_AR[role] + ' — ' + id;
+  $('#mActions').innerHTML = '<button class="btn ghost sm" id="sgBack">رجوع</button>';
+  $('#mBody').innerHTML = '<div id="sgHost"></div><div class="row" style="margin-top:12px"><span class="hint">يُوثَّق التوقيع بحسابك (' + esc(S.me) + ') بصفتك شاهداً على التوقيع الحضوري.</span><span class="spacer"></span><button class="btn" id="sgDo">اعتماد التوقيع</button></div>';
+  const box = SigBox($('#sgHost'), { title: ROLE_AR[role], me: S.me, savedUrl: () => S.saved, allowRemote: false, getSigner: () => ({ name: s.SignerName, email: s.SignerEmail }) });
+  resizePads();
+  $('#sgBack').onclick = () => openTxn(id);
+  $('#sgDo').onclick = async () => {
+    try { const v = box.value(); busy(true, 'جارٍ اعتماد التوقيع…'); const r = await api('signInPerson', id, stage, role, v); busy(false); toast('تم التوقيع — ' + STATUS_AR[r.Status], 'ok'); await reload(); openTxn(id); }
+    catch (e) { busy(false); toast(e.message, 'err'); }
+  };
+}
+
+/* ===================== Signature management ===================== */
+function renderSigs() {
+  const st = $('#sgStatus').value, sg = $('#sgStage').value, q = $('#sgText').value.trim().toLowerCase();
+  const all = S.sigs.filter(s => s.Status !== 'VOID');
+  const signed = all.filter(s => s.Status === 'SIGNED');
+  const by = m => signed.filter(s => s.Method === m).length;
+  $('#sigKpis').innerHTML = kpi(all.filter(s => s.Status === 'PENDING').length, 'تواقيع معلّقة', 'w') + kpi(signed.length, 'تواقيع مكتملة', 'o') +
+    kpi(by('IN_PERSON'), 'حضوري', '') + kpi(by('REMOTE'), 'عن بُعد (رابط)', 'b') + kpi(by('SAVED'), 'توقيع محفوظ', '');
+  const L = all.filter(s => (!st || s.Status === st) && (!sg || s.Stage === sg) && (!q || [s.TxnID, s.SignerName, s.SignerEmail].join(' ').toLowerCase().includes(q)))
+    .sort((a, b) => String(b.SignedAt || b.RequestedAt).localeCompare(String(a.SignedAt || a.RequestedAt)));
+  $('#sigTable').innerHTML = L.length ? tbl(['المعاملة', 'المرحلة', 'الدور', 'الموقّع', 'البريد', 'الحالة', 'الطريقة', 'طُلب', 'وُقّع'], L.map(s => ({
+    id: s.TxnID, c: ['<b class="en">' + esc(s.TxnID) + '</b>', STAGE_AR[s.Stage], ROLE_AR[s.Role], esc(s.SignerName), '<span class="en">' + esc(s.SignerEmail) + '</span>',
+      s.Status === 'SIGNED' ? '<span class="chip st-RETURNED">موقّع</span>' : '<span class="chip st-PENDING_HANDOVER">معلّق</span>', METHOD_AR[s.Method] || '—', dt16(s.RequestedAt), dt16(s.SignedAt)]
+  }))) : '<div class="empty">لا توجد تواقيع مطابقة</div>';
+  bindRowClicks('#v-sigs');
+}
+
+/* ===================== Reports ===================== */
+function repTxns() {
+  const fr = $('#rFrom').value, to = $('#rTo').value, dp = $('#rDept').value, cc = $('#rCC').value;
+  return S.txns.filter(t => t.Status !== 'CANCELLED' && (!dp || t.RecipientDept === dp) && (!cc || t.CostCenter === cc) && (!fr || d10(t.HandoverDate) >= fr) && (!to || d10(t.HandoverDate) <= to));
+}
+function bars(obj, limit) {
+  const arr = Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0, limit || 12);
+  const max = Math.max(1, ...arr.map(x => x[1]));
+  return arr.length ? '<div class="bars">' + arr.map(([k, v]) => '<div class="br"><span>' + esc(k || '—') + '</span><div class="tr"><div class="fl" style="width:' + (v / max * 100).toFixed(1) + '%"></div></div><span class="vv">' + v + '</span></div>').join('') + '</div>' : '<div class="empty">لا توجد بيانات</div>';
+}
+function count(arr, fn) { const o = {}; arr.forEach(x => { const k = fn(x); o[k] = (o[k] || 0) + 1; }); return o; }
+function renderReports() {
+  const T = repTxns(), ids = new Set(T.map(t => t.TxnID));
+  const D = S.devices.filter(d => ids.has(d.TxnID));
+  const activeIds = new Set(T.filter(t => t.Status === 'ISSUED' || t.Status === 'PENDING_RETURN').map(t => t.TxnID));
+  const out = D.filter(d => activeIds.has(d.TxnID));
+  const ret = T.filter(t => t.Status === 'RETURNED');
+  const avgDays = ret.length ? Math.round(ret.reduce((s, t) => s + (new Date(d10(t.ReturnDate)) - new Date(d10(t.HandoverDate))) / 864e5, 0) / ret.length) : 0;
+  const months = {};
+  for (let i = 11; i >= 0; i--) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i); months[d.toISOString().slice(0, 7)] = { h: 0, r: 0 }; }
+  T.forEach(t => { const m = d10(t.HandoverDate).slice(0, 7); if (months[m]) months[m].h++; const rm = d10(t.ReturnDate).slice(0, 7); if (t.Status === 'RETURNED' && months[rm]) months[rm].r++; });
+  const mMax = Math.max(1, ...Object.values(months).map(v => Math.max(v.h, v.r)));
+  const damaged = D.filter(d => /تالف|مفقود|صيانة/.test(d.ReturnCondition || ''));
+  const over = T.filter(isOverdue);
+  const range = ($('#rFrom').value || 'البداية') + ' ← ' + ($('#rTo').value || 'اليوم') + ($('#rDept').value ? ' · ' + $('#rDept').value : '');
+  $('#repBody').innerHTML =
+    '<div class="card"><h3><i data-lucide="file-bar-chart"></i>تقرير عُهد الأجهزة — ' + esc(range) + '</h3><div class="hint">أُعد بتاريخ ' + today() + ' بواسطة ' + esc(S.name) + ' · المنصة v' + BOOT.version + '</div></div>' +
+    '<div class="kpis">' + kpi(T.length, 'معاملات الفترة', '') + kpi(D.length, 'أصناف مسلّمة', '') + kpi(D.reduce((a, d) => a + Number(d.QtyIssued || 1), 0), 'إجمالي الكميات المصروفة', '') + kpi(out.length, 'أجهزة لا تزال لدى المستخدمين', 'b') +
+    kpi(ret.length, 'عُهد مُعادة', 'o') + kpi(over.length, 'عُهد متأخرة', 'e') + kpi(avgDays, 'متوسط أيام العهدة', '') + kpi(damaged.length, 'أجهزة أُعيدت تالفة/مفقودة/صيانة', 'e') + '</div>' +
+    '<div class="two"><div class="card"><h3>حسب نوع الجهاز</h3>' + bars(count(D, d => d.DeviceType)) + '</div>' +
+    '<div class="card"><h3>حسب الإدارة / الجهة</h3>' + bars(count(T, t => t.RecipientDept)) + '</div></div>' +
+    '<div class="two"><div class="card"><h3>حسب مركز التكلفة</h3>' + bars(count(T, t => t.CostCenter || 'غير محدد')) + '</div>' +
+    '<div class="card"><h3>أكثر الأصناف صرفاً (رمز الصنف)</h3>' + bars((() => { const o = {}; D.forEach(d => { const k = d.ItemCode ? d.ItemCode + ' — ' + d.DeviceType : d.DeviceType; o[k] = (o[k] || 0) + Number(d.QtyIssued || 1); }); return o; })(), 10) + '</div></div>' +
+    '<div class="two"><div class="card"><h3>حسب الحالة</h3>' + bars(count(T, t => STATUS_AR[t.Status] || t.Status)) + '</div>' +
+    '<div class="card"><h3>حسب المُسلِّم</h3>' + bars(count(T, t => t.DeliveredByName)) + '</div></div>' +
+    '<div class="card"><h3>الاتجاه الشهري (آخر 12 شهراً) — <span style="color:#501e8c">■ تسليم</span> <span style="color:#0a6eaa">■ إرجاع</span></h3><div style="display:flex;gap:6px;align-items:flex-end;height:160px;direction:ltr">' +
+    Object.entries(months).map(([m, v]) => '<div style="flex:1;text-align:center;font-size:10px"><div style="display:flex;gap:2px;align-items:flex-end;height:130px;justify-content:center"><div title="تسليم ' + v.h + '" style="width:40%;background:#501e8c;height:' + (v.h / mMax * 100) + '%;border-radius:2px 2px 0 0"></div><div title="إرجاع ' + v.r + '" style="width:40%;background:#0a6eaa;height:' + (v.r / mMax * 100) + '%;border-radius:2px 2px 0 0"></div></div>' + m.slice(2) + '<br><b>' + v.h + '/' + v.r + '</b></div>').join('') + '</div></div>' +
+    '<div class="card"><h3>العُهد المتأخرة عن موعد الإرجاع</h3><div class="tw">' + (over.length ? txnTable(over) : '<div class="empty">لا يوجد ✔</div>') + '</div></div>' +
+    '<div class="card"><h3>الأجهزة الموجودة حالياً لدى المستخدمين (' + out.length + ')</h3><div class="tw">' + (out.length ? tbl(['المعاملة', 'الجهاز', 'الرقم التسلسلي', 'رقم الأصل', 'المستلم', 'الإدارة', 'منذ'], out.map(d => { const t = S.txns.find(x => x.TxnID === d.TxnID); return { id: d.TxnID, c: [d.TxnID, esc([d.DeviceType, d.Brand, d.Model].filter(Boolean).join(' / ')), '<span class="en">' + esc(d.SerialNumber) + '</span>', '<span class="en">' + esc(d.AssetTag) + '</span>', esc(t.RecipientName), esc(t.RecipientDept), d10(t.HandoverDate)] }; })) : '<div class="empty">لا يوجد</div>') + '</div></div>' +
+    (damaged.length ? '<div class="card"><h3>أجهزة أُعيدت بحالة تحتاج متابعة</h3><div class="tw">' + tbl(['المعاملة', 'الجهاز', 'الرقم التسلسلي', 'الحالة عند الإرجاع', 'ملاحظات'], damaged.map(d => ({ id: d.TxnID, c: [d.TxnID, esc(d.DeviceType + ' ' + d.Brand + ' ' + d.Model), esc(d.SerialNumber), esc(d.ReturnCondition), esc(d.ReturnNotes)] }))) + '</div></div>' : '');
+  bindRowClicks('#v-rep'); icons();
+}
+function csv(name, rows, cols) {
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const body = '﻿' + cols.join(',') + '\n' + rows.map(r => cols.map(c => q(r[c])).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([body], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'device-handover-' + name + '-' + today() + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ===================== My signature ===================== */
+function buildMySig() {
+  myPad = SigPad($('#mySigCanvas'));
+  renderMySig();
+  $('#mySigClear').onclick = () => myPad.clear();
+  $('#mySigSave').onclick = async () => {
+    if (myPad.isEmpty()) return toast('ارسم توقيعك أولاً', 'err');
+    busy(true, 'جارٍ حفظ التوقيع…');
+    try { S.saved = await api('saveMySignature', myPad.toDataURL()); myPad.clear(); renderMySig(); [sgReq, sgApp, sgDel, sgRec, sgRet, sgRcv].forEach(b => b && b.refresh()); toast('تم حفظ توقيعك', 'ok'); } catch (e) { toast(e.message, 'err'); }
+    busy(false);
+  };
+}
+function renderMySig() {
+  $('#mySigView').innerHTML = S.saved ? '<img src="' + S.saved + '" style="max-width:100%;max-height:160px;border:1px solid var(--bd);border-radius:4px;padding:8px;background:#fff"><div class="row" style="margin-top:10px"><span class="hint">يظهر خيار «استخدام توقيعي المحفوظ» عند التوقيع بصفتك.</span><span class="spacer"></span><button class="btn red sm" id="mySigDel">حذف التوقيع</button></div>' : '<div class="empty">لا يوجد توقيع محفوظ — ارسمه واحفظه.</div>';
+  if ($('#mySigDel')) $('#mySigDel').onclick = async () => { if (!confirm('حذف التوقيع المحفوظ؟')) return; busy(true); try { await api('deleteMySignature'); S.saved = ''; renderMySig(); toast('تم الحذف', 'ok'); } catch (e) { toast(e.message, 'err'); } busy(false); };
+}
+
+/* ===================== Admin ===================== */
+async function loadAdmin() {
+  if (!can('Admin')) return;
+  busy(true);
+  try {
+    const d = await api('getAdminData');
+    renderUsers(d.users);
+    const st = {}; d.settings.forEach(s => st[s.Key] = s.Value);
+    $('#sSig').value = st.SIG_DISPLAY || 'image'; $('#sAccess').value = st.ACCESS_MODE || 'LIST'; $('#sNotify').value = st.NOTIFY_ON_COMPLETE || 'yes';
+    $('#lTypes').value = d.lists.DeviceTypes.join('\n'); $('#lDepts').value = d.lists.Departments.join('\n'); $('#lConds').value = d.lists.Conditions.join('\n'); $('#lUnits').value = d.lists.Units.join('\n');
+    $('#logTable').innerHTML = d.log.length ? '<table class="t"><thead><tr><th>البريد</th><th>التاريخ</th><th>الوقت</th><th>الإجراء</th></tr></thead><tbody>' + d.log.map(l => '<tr><td class="en">' + esc(l.Email) + '</td><td>' + esc(d10(l.Date)) + '</td><td>' + esc(l.Time) + '</td><td>' + esc(l.Action) + '</td></tr>').join('') + '</tbody></table>' : '<div class="empty">لا يوجد</div>';
+  } catch (e) { toast(e.message, 'err'); }
+  busy(false);
+}
+function renderUsers(users) {
+  $('#uTable').innerHTML = '<table class="t"><thead><tr><th>البريد</th><th>الاسم</th><th>الصلاحية</th><th>نشط</th><th></th></tr></thead><tbody>' + users.map(u => '<tr><td class="en">' + esc(u.Email) + '</td><td>' + esc(u.Name) + '</td><td>' + esc(u.Role) + '</td><td>' + (String(u.Active).toUpperCase() === 'FALSE' ? '✕' : '✔') + '</td><td class="row"><button class="btn ghost sm" data-ed="' + esc(u.Email) + '">تعديل</button><button class="btn red sm" data-rm="' + esc(u.Email) + '">حذف</button></td></tr>').join('') + '</tbody></table>';
+  $$('[data-ed]').forEach(b => b.onclick = () => { const u = users.find(x => x.Email === b.dataset.ed); $('#uEmail').value = u.Email; $('#uName').value = u.Name; $('#uRole').value = u.Role; });
+  $$('[data-rm]').forEach(b => b.onclick = async () => { if (!confirm('حذف ' + b.dataset.rm + '؟')) return; try { renderUsers(await api('removeUser', b.dataset.rm)); toast('تم الحذف', 'ok'); } catch (e) { toast(e.message, 'err'); } });
+}
+$('#uSave').onclick = async () => {
+  try { renderUsers(await api('saveUser', { Email: $('#uEmail').value.trim(), Name: $('#uName').value.trim(), Role: $('#uRole').value })); $('#uEmail').value = ''; $('#uName').value = ''; toast('تم الحفظ', 'ok'); } catch (e) { toast(e.message, 'err'); }
+};
+$('#sSave').onclick = async () => {
+  busy(true);
+  try { await api('saveSetting', 'SIG_DISPLAY', $('#sSig').value); await api('saveSetting', 'ACCESS_MODE', $('#sAccess').value); S.settings = await api('saveSetting', 'NOTIFY_ON_COMPLETE', $('#sNotify').value); toast('تم حفظ الإعدادات', 'ok'); } catch (e) { toast(e.message, 'err'); }
+  busy(false);
+};
+$('#lSave').onclick = async () => {
+  busy(true);
+  const v = id => $('#' + id).value.split('\n');
+  try { await api('saveList', 'DeviceTypes', v('lTypes')); await api('saveList', 'Departments', v('lDepts')); await api('saveList', 'Units', v('lUnits')); S.lists = await api('saveList', 'Conditions', v('lConds')); fillLists(); toast('تم حفظ القوائم', 'ok'); } catch (e) { toast(e.message, 'err'); }
+  busy(false);
+};
+</script>

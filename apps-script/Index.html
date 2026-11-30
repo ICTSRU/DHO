@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<?!= include('Styles'); ?>
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+<script>const BOOT = <?!= boot ?>;</script>
+<div id="hdr"></div>
+<div class="sru-tech-bg hero">
+  <div>
+    <div class="t1">منصة استلام وتسليم الأجهزة <span class="badge en" id="verBadge"></span></div>
+    <div class="t2">محاضر تسليم وإرجاع العُهد التقنية بتوقيع إلكتروني — تقنية المعلومات · ITOC</div>
+  </div>
+  <div class="userchip" id="userChip"></div>
+</div>
+
+<nav class="tabs no-print" id="tabs">
+  <button data-v="dash" class="on"><i data-lucide="layout-dashboard"></i>لوحة المتابعة</button>
+  <button data-v="new" data-min="Editor"><i data-lucide="package-plus"></i>تسليم جهاز</button>
+  <button data-v="ret" data-min="Editor"><i data-lucide="package-check"></i>إرجاع جهاز</button>
+  <button data-v="reg"><i data-lucide="list"></i>سجل المعاملات</button>
+  <button data-v="sigs"><i data-lucide="pen-tool"></i>إدارة التواقيع</button>
+  <button data-v="rep"><i data-lucide="bar-chart-3"></i>التقارير</button>
+  <button data-v="mysig"><i data-lucide="signature"></i>توقيعي</button>
+  <button data-v="adm" data-min="Admin"><i data-lucide="settings"></i>الإدارة</button>
+</nav>
+
+<main>
+  <!-- ========== Dashboard ========== -->
+  <section id="v-dash">
+    <div class="kpis" id="dashKpis"></div>
+    <div class="two">
+      <div class="card"><h3><i data-lucide="clock"></i>تواقيع معلّقة</h3><div class="tw" id="dashPending"></div></div>
+      <div class="card"><h3><i data-lucide="alarm-clock"></i>عُهد متأخرة عن موعد الإرجاع</h3><div class="tw" id="dashOverdue"></div></div>
+    </div>
+    <div class="card"><h3><i data-lucide="history"></i>أحدث المعاملات</h3><div class="tw" id="dashRecent"></div></div>
+  </section>
+
+  <!-- ========== New handover ========== -->
+  <section id="v-new" class="hidden">
+    <form id="fNew" autocomplete="off">
+      <div class="card"><h3><span class="n">1</span>بيانات المستلم</h3>
+        <div class="grid">
+          <div class="f"><label>اسم المستلم <span class="rq">*</span></label><input name="r_name" required></div>
+          <div class="f"><label>الرقم الوظيفي</label><input name="r_empId" class="en"></div>
+          <div class="f"><label>البريد الجامعي</label><input name="r_email" type="email" class="en" placeholder="name@sr.edu.sa"></div>
+          <div class="f"><label>الجوال</label><input name="r_mobile" class="en" placeholder="05xxxxxxxx"></div>
+          <div class="f"><label>الإدارة / الجهة <span class="rq">*</span></label><input name="r_dept" list="dlDept" required></div>
+          <div class="f"><label>المسمى الوظيفي</label><input name="r_jobTitle"></div>
+          <div class="f"><label>رقم مركز التكلفة — Cost Center No.</label><input name="costCenter" class="en"></div>
+          <div class="f"><label>رقم طلب الصرف الورقي (إن وجد)</label><input name="requisitionNo" class="en" placeholder="00733"></div>
+        </div>
+        <div class="hint" style="margin-top:8px">يطابق النموذج الرسمي <b class="en">Materials Issue Requisition · FORM#MSR-LG-WH-10-11</b>.</div>
+      </div>
+      <div class="card"><h3><span class="n">1-ب</span>مقدم الطلب والاعتماد — Requester &amp; Authorized Approval</h3>
+        <div class="row" style="gap:18px;font-size:13px">
+          <label class="row" style="gap:6px"><input type="checkbox" id="reqSame" checked style="width:auto"> مقدم الطلب هو المستلم نفسه</label>
+          <label class="row" style="gap:6px"><input type="checkbox" id="appReq" checked style="width:auto"> يتطلب اعتماد (Authorized Approval)</label>
+        </div>
+        <div class="grid" id="reqFields" style="margin-top:10px">
+          <div class="f"><label>اسم مقدم الطلب <span class="rq">*</span></label><input name="rq_name"></div>
+          <div class="f"><label>الرقم الوظيفي</label><input name="rq_empId" class="en"></div>
+          <div class="f"><label>البريد الجامعي</label><input name="rq_email" type="email" class="en"></div>
+        </div>
+        <div class="grid" id="appFields" style="margin-top:10px">
+          <div class="f"><label>اسم المعتمِد <span class="rq">*</span></label><input name="ap_name"></div>
+          <div class="f"><label>المنصب</label><input name="ap_title" placeholder="مدير الإدارة / المدير التنفيذي…"></div>
+          <div class="f"><label>البريد الجامعي</label><input name="ap_email" type="email" class="en"></div>
+        </div>
+      </div>
+      <div class="card"><h3><span class="n">2</span>بيانات التسليم</h3>
+        <div class="grid">
+          <div class="f"><label>تاريخ التسليم <span class="rq">*</span></label><input name="handoverDate" type="date" required></div>
+          <div class="f"><label>نوع العهدة</label><select name="handoverType"><option>دائمة</option><option>مؤقتة</option></select></div>
+          <div class="f"><label>تاريخ الإرجاع المتوقع</label><input name="expectedReturnDate" type="date"></div>
+          <div class="f"><label>الغرض من التسليم</label><input name="purpose" placeholder="موظف جديد / استبدال / فعالية / عمل عن بُعد…"></div>
+        </div>
+        <div class="grid" style="margin-top:12px">
+          <div class="f"><label>اسم المُسلِّم (تقنية المعلومات) <span class="rq">*</span></label><input name="d_name" list="dlUsers" required></div>
+          <div class="f"><label>بريد المُسلِّم</label><input name="d_email" type="email" class="en"></div>
+          <div class="f"><label>الرقم الوظيفي للمُسلِّم (Signature With ID)</label><input name="d_empId" class="en"></div>
+        </div>
+        <div class="f" style="margin-top:12px"><label>ملاحظات</label><textarea name="notes"></textarea></div>
+      </div>
+      <div class="card"><h3><span class="n">3</span>الأصناف / الأجهزة المصروفة</h3>
+        <div class="tw"><table class="t devtbl" style="min-width:1350px"><thead><tr><th>S.No</th><th>رمز الصنف<br><small>Item Code</small></th><th>نوع الجهاز *</th><th>الماركة</th><th>الموديل</th><th>الرقم التسلسلي</th><th>رقم الأصل</th><th>الوحدة<br><small>Unit</small></th><th>المطلوب<br><small>Qty Req</small></th><th>المصروف<br><small>Qty Issued</small></th><th>الملحقات</th><th>الحالة</th><th>ملاحظات<br><small>Remarks</small></th><th></th></tr></thead><tbody id="devBody"></tbody></table></div>
+        <div class="row" style="margin-top:10px"><button type="button" class="btn ghost sm" id="addDev"><i data-lucide="plus"></i>إضافة صنف</button><span class="hint">*** اكتب رمز الصنف والوصف وفق الملف الرئيسي للنظام إن وجد. يلزم رمز الصنف أو الرقم التسلسلي أو رقم الأصل، ويمنع النظام تسليم جهاز مسجّل كعهدة نشطة.</span></div>
+      </div>
+      <div class="card"><h3><span class="n">4</span>الإقرار والتواقيع الإلكترونية</h3>
+        <div class="ackbox"><b>إقرار المستلم:</b> أقرّ أنا الموقّع أدناه باستلام الأجهزة الموضحة أعلاه بالحالة المدونة، وأتعهد بالمحافظة عليها واستخدامها للأغراض الرسمية فقط، وعدم التصرف فيها أو نقلها للغير، وإبلاغ تقنية المعلومات فوراً عن أي عطل أو فقدان، وإعادتها عند انتهاء الغرض أو عند طلبها أو عند انتهاء العلاقة الوظيفية.</div>
+        <div class="sigs" style="margin-top:12px"><div id="sgReq"></div><div id="sgApp"></div><div id="sgDel"></div><div id="sgRec"></div></div>
+        <div class="row" style="margin-top:14px">
+          <label class="row" style="gap:6px;font-size:13px"><input type="checkbox" id="ackNew" style="width:auto"> اطّلع المستلم على الإقرار ووافق عليه</label>
+          <span class="spacer"></span>
+          <button type="button" class="btn ghost" id="resetNew"><i data-lucide="rotate-ccw"></i>تفريغ</button>
+          <button type="submit" class="btn"><i data-lucide="save"></i>حفظ وإصدار المحضر</button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  <!-- ========== Return ========== -->
+  <section id="v-ret" class="hidden">
+    <div class="card ret"><h3><span class="n">1</span>اختيار المعاملة (العهدة النشطة)</h3>
+      <div class="grid"><div class="f"><label>بحث برقم المعاملة / الاسم / الرقم التسلسلي</label><input id="retSearch" placeholder="ابحث…"></div>
+        <div class="f"><label>المعاملة</label><select id="retTxn"></select></div></div>
+      <div id="retInfo" style="margin-top:12px"></div>
+    </div>
+    <form id="fRet" class="hidden" autocomplete="off">
+      <div class="card ret"><h3><span class="n">2</span>حالة الأجهزة عند الإرجاع</h3><div class="tw" id="retDevs"></div></div>
+      <div class="card ret"><h3><span class="n">3</span>بيانات الإرجاع</h3>
+        <div class="grid">
+          <div class="f"><label>تاريخ الإرجاع <span class="rq">*</span></label><input name="returnDate" type="date" required></div>
+          <div class="f"><label>اكتمال الملحقات</label><select name="accessoriesComplete"><option>مكتملة</option><option>ناقصة جزئياً</option><option>غير مكتملة</option><option>لا يوجد ملحقات</option></select></div>
+          <div class="f"><label>اسم المُعيد <span class="rq">*</span></label><input name="rt_name" required></div>
+          <div class="f"><label>بريد المُعيد</label><input name="rt_email" type="email" class="en"></div>
+          <div class="f"><label>المُستلِم من تقنية المعلومات <span class="rq">*</span></label><input name="rc_name" list="dlUsers" required></div>
+          <div class="f"><label>بريد المُستلِم</label><input name="rc_email" type="email" class="en"></div>
+        </div>
+        <div class="f" style="margin-top:12px"><label>ملاحظات الإرجاع</label><textarea name="notes"></textarea></div>
+      </div>
+      <div class="card ret"><h3><span class="n">4</span>تواقيع الإرجاع وإخلاء العهدة</h3>
+        <div class="sigs"><div id="sgRet"></div><div id="sgRcv"></div></div>
+        <div class="row" style="margin-top:14px"><span class="spacer"></span><button type="submit" class="btn blue"><i data-lucide="check-check"></i>حفظ الإرجاع وإصدار محضر الإخلاء</button></div>
+      </div>
+    </form>
+  </section>
+
+  <!-- ========== Register ========== -->
+  <section id="v-reg" class="hidden">
+    <div class="card">
+      <div class="grid">
+        <div class="f"><label>بحث</label><input id="qText" placeholder="رقم المعاملة، الاسم، الرقم التسلسلي، رقم الأصل…"></div>
+        <div class="f"><label>الحالة</label><select id="qStatus"><option value="">الكل</option></select></div>
+        <div class="f"><label>نوع الجهاز</label><select id="qType"><option value="">الكل</option></select></div>
+        <div class="f"><label>الإدارة</label><select id="qDept"><option value="">الكل</option></select></div>
+        <div class="f"><label>من تاريخ</label><input id="qFrom" type="date"></div>
+        <div class="f"><label>إلى تاريخ</label><input id="qTo" type="date"></div>
+      </div>
+      <div class="row no-print" style="margin-top:10px"><span class="hint" id="regCount"></span><span class="spacer"></span>
+        <button class="btn ghost sm" id="regCsv"><i data-lucide="download"></i>تصدير CSV</button>
+        <button class="btn ghost sm" id="regRefresh"><i data-lucide="refresh-cw"></i>تحديث</button>
+        <a class="btn ghost sm" id="lnkFolder" target="_blank"><i data-lucide="folder-open"></i>مجلد المعاملات</a>
+        <a class="btn ghost sm" id="lnkSheet" target="_blank"><i data-lucide="sheet"></i>ملف Google Sheet</a></div>
+    </div>
+    <div class="card tw" id="regTable"></div>
+  </section>
+
+  <!-- ========== Signature management ========== -->
+  <section id="v-sigs" class="hidden">
+    <div class="kpis" id="sigKpis"></div>
+    <div class="card"><h3><i data-lucide="pen-tool"></i>سجل التواقيع</h3>
+      <div class="grid"><div class="f"><label>الحالة</label><select id="sgStatus"><option value="PENDING">معلّقة</option><option value="SIGNED">موقّعة</option><option value="">الكل</option></select></div>
+        <div class="f"><label>المرحلة</label><select id="sgStage"><option value="">الكل</option><option value="HANDOVER">التسليم</option><option value="RETURN">الإرجاع</option></select></div>
+        <div class="f"><label>بحث</label><input id="sgText" placeholder="اسم أو بريد الموقّع / رقم المعاملة"></div></div>
+      <div class="tw" id="sigTable" style="margin-top:12px"></div>
+    </div>
+  </section>
+
+  <!-- ========== Reports ========== -->
+  <section id="v-rep" class="hidden">
+    <div class="card no-print"><div class="grid">
+      <div class="f"><label>من تاريخ التسليم</label><input id="rFrom" type="date"></div>
+      <div class="f"><label>إلى تاريخ التسليم</label><input id="rTo" type="date"></div>
+      <div class="f"><label>الإدارة</label><select id="rDept"><option value="">الكل</option></select></div>
+      <div class="f"><label>مركز التكلفة</label><select id="rCC"><option value="">الكل</option></select></div>
+      <div class="f" style="display:flex;align-items:flex-end;gap:8px"><button class="btn ghost" id="rPrint"><i data-lucide="printer"></i>طباعة التقرير</button><button class="btn ghost" id="rCsv"><i data-lucide="download"></i>CSV الأجهزة</button></div>
+    </div></div>
+    <div id="repBody"></div>
+  </section>
+
+  <!-- ========== My signature ========== -->
+  <section id="v-mysig" class="hidden">
+    <div class="two">
+      <div class="card"><h3><i data-lucide="signature"></i>توقيعي المحفوظ</h3><div id="mySigView"></div></div>
+      <div class="card"><h3><i data-lucide="pencil"></i>رسم / تحديث التوقيع</h3>
+        <canvas class="sig-canvas" id="mySigCanvas"></canvas>
+        <div class="row" style="margin-top:10px"><span class="hint">يُحفظ التوقيع في مجلد المنصة المحمي ويمكن استخدامه عند التوقيع بصفتك صاحب الحساب.</span><span class="spacer"></span>
+          <button class="btn ghost sm" id="mySigClear">مسح</button><button class="btn sm" id="mySigSave"><i data-lucide="save"></i>حفظ التوقيع</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== Admin ========== -->
+  <section id="v-adm" class="hidden">
+    <div class="card"><h3><i data-lucide="users"></i>المستخدمون والصلاحيات</h3>
+      <div class="grid">
+        <div class="f"><label>البريد الجامعي</label><input id="uEmail" class="en" placeholder="name@sr.edu.sa"></div>
+        <div class="f"><label>الاسم</label><input id="uName"></div>
+        <div class="f"><label>الصلاحية</label><select id="uRole"><option value="Editor">Editor — تسليم وإرجاع</option><option value="Viewer">Viewer — مشاهدة وتقارير</option><option value="Admin">Admin — إدارة كاملة</option></select></div>
+        <div class="f" style="display:flex;align-items:flex-end"><button class="btn" id="uSave"><i data-lucide="user-plus"></i>حفظ المستخدم</button></div>
+      </div>
+      <div class="tw" id="uTable" style="margin-top:12px"></div>
+    </div>
+    <div class="two">
+      <div class="card"><h3><i data-lucide="sliders-horizontal"></i>إعدادات المنصة</h3>
+        <div class="grid">
+          <div class="f"><label>عرض التوقيع في المحضر</label><select id="sSig"><option value="image">صورة التوقيع</option><option value="stamp">ختم «موقّع إلكترونياً» فقط</option></select></div>
+          <div class="f"><label>نمط الوصول</label><select id="sAccess"><option value="LIST">المستخدمون المضافون فقط</option><option value="DOMAIN">كل حسابات الجامعة (مشاهدة)</option></select></div>
+          <div class="f"><label>إرسال PDF عند الاكتمال</label><select id="sNotify"><option value="yes">نعم</option><option value="no">لا</option></select></div>
+        </div>
+        <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="btn" id="sSave"><i data-lucide="save"></i>حفظ الإعدادات</button></div>
+      </div>
+      <div class="card"><h3><i data-lucide="list-checks"></i>القوائم</h3>
+        <div class="grid">
+          <div class="f"><label>أنواع الأجهزة (سطر لكل قيمة)</label><textarea id="lTypes" rows="8"></textarea></div>
+          <div class="f"><label>الإدارات / الجهات</label><textarea id="lDepts" rows="8" placeholder="الصق أسماء الإدارات من sru-departments.json"></textarea></div>
+          <div class="f"><label>حالات الجهاز</label><textarea id="lConds" rows="8"></textarea></div>
+          <div class="f"><label>وحدات القياس (Unit)</label><textarea id="lUnits" rows="8"></textarea></div>
+        </div>
+        <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="btn" id="lSave"><i data-lucide="save"></i>حفظ القوائم</button></div>
+      </div>
+    </div>
+    <div class="card"><h3><i data-lucide="shield-check"></i>سجل الدخول (آخر 200)</h3><div class="tw" id="logTable"></div></div>
+  </section>
+</main>
+
+<datalist id="dlDept"></datalist>
+<datalist id="dlUsers"></datalist>
+<div id="modal" class="modal hidden"><div class="box"><div class="mh"><b id="mTitle"></b><div class="row" id="mActions"></div></div><div class="mb" id="mBody"></div></div></div>
+<div id="ftr"></div>
+
+<?!= include('Common'); ?>
+<?!= include('App'); ?>
+</body>
+</html>

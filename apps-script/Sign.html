@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<?!= include('Styles'); ?>
+</head>
+<body>
+<script>const BOOT = <?!= boot ?>;</script>
+<div id="hdr"></div>
+<div class="sru-tech-bg hero">
+  <div><div class="t1">التوقيع الإلكتروني <span class="badge en" id="verBadge"></span></div>
+  <div class="t2">منصة استلام وتسليم الأجهزة — رابط توقيع آمن مرتبط بحسابك الجامعي</div></div>
+  <div class="userchip" id="userChip"></div>
+</div>
+<main id="main"><div class="card"><div class="empty">جارٍ التحقق من رابط التوقيع…</div></div></main>
+<div id="ftr"></div>
+<?!= include('Common'); ?>
+<script>
+document.addEventListener('DOMContentLoaded', async () => {
+  $('#hdr').innerHTML = brandHeader(BOOT.config);
+  $('#ftr').innerHTML = brandFooter(BOOT.config, BOOT.version);
+  $('#verBadge').textContent = 'v' + BOOT.version;
+  $('#userChip').textContent = BOOT.email;
+  const M = $('#main');
+  try {
+    const r = await api('getSignRequest', BOOT.token);
+    if (r.state === 'invalid') return M.innerHTML = msg('رابط غير صالح', 'رابط التوقيع غير صالح أو تم استبداله برابط أحدث. تواصل مع تقنية المعلومات لإعادة الإرسال.');
+    if (r.state === 'done') return M.innerHTML = msg('تم التوقيع مسبقاً', 'تم استخدام هذا الرابط وتوثيق التوقيع. شكراً لك.', true);
+    if (r.state === 'mismatch') return M.innerHTML = msg('حساب غير مطابق', 'هذا الرابط مخصص للحساب ' + esc(r.expected) + '. يرجى تسجيل الخروج والدخول بالحساب الصحيح.');
+    const s = r.sig;
+    M.innerHTML = '<div class="card"><h3><i></i>مطلوب توقيعك بصفتك: ' + esc(s.RoleAr) + '</h3>' +
+      '<div class="ackbox">المعاملة <b class="en">' + esc(s.TxnID) + '</b> — مرحلة ' + (s.Stage === 'HANDOVER' ? 'التسليم' : 'الإرجاع') + '. راجع المحضر أدناه ثم وقّع في المربع المخصص.</div></div>' +
+      '<div class="card"><iframe class="docframe" id="doc"></iframe></div>' +
+      '<div class="card"><div id="sg"></div><label class="row" style="gap:6px;margin-top:12px;font-size:13px"><input type="checkbox" id="ack" style="width:auto"> اطّلعت على المحضر والإقرار الوارد فيه وأوافق عليه</label>' +
+      '<div class="row" style="margin-top:12px"><span class="hint">يُوثَّق التوقيع بحسابك الجامعي والختم الزمني وبصمة SHA-256.</span><span class="spacer"></span><button class="btn" id="go">اعتماد التوقيع</button></div></div>';
+    $('#doc').srcdoc = r.html;
+    const box = SigBox($('#sg'), { title: s.RoleAr, me: BOOT.email, savedUrl: () => r.saved, allowRemote: false, getSigner: () => ({ name: s.SignerName, email: s.SignerEmail }) });
+    $('#go').onclick = async () => {
+      try {
+        if (!$('#ack').checked) throw new Error('يرجى تأكيد الاطلاع والموافقة');
+        const v = box.value(); busy(true, 'جارٍ اعتماد التوقيع…');
+        await api('submitRemoteSignature', BOOT.token, v); busy(false);
+        M.innerHTML = msg('تم التوقيع بنجاح', 'تم توثيق توقيعك على المعاملة ' + esc(s.TxnID) + '. ستصلك نسخة PDF عند اكتمال جميع التواقيع.', true);
+      } catch (e) { busy(false); toast(e.message, 'err'); }
+    };
+  } catch (e) { M.innerHTML = msg('تعذر فتح الطلب', esc(e.message)); }
+});
+function msg(t, b, ok) { return '<div class="card" style="text-align:center;padding:40px"><div style="font-size:42px">' + (ok ? '✅' : '⚠️') + '</div><h2 style="color:var(--p)">' + t + '</h2><p>' + b + '</p></div>'; }
+</script>
+</body>
+</html>
