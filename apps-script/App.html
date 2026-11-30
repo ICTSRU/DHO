@@ -1,8 +1,8 @@
 <script>
 /* ===================== App state ===================== */
 const S = { me: BOOT.email, role: BOOT.role, name: BOOT.name, lists: { DeviceTypes: [], Departments: [], Conditions: [], Units: [] }, users: [], saved: '', settings: {}, txns: [], devices: [], sigs: [] };
-const RANK = { Viewer: 1, Editor: 2, Admin: 3 };
-const can = r => RANK[S.role] >= RANK[r];
+S.perms = [];
+const can = p => S.perms.indexOf(p) > -1;
 let sgReq, sgApp, sgDel, sgRec, sgRet, sgRcv, myPad;
 
 /* ===================== Init ===================== */
@@ -13,16 +13,21 @@ async function init() {
   $('#verBadge').textContent = 'v' + BOOT.version;
   $('#userChip').textContent = S.name + ' · ' + S.me + ' · ' + S.role;
   $$('#tabs button').forEach(b => {
-    if (b.dataset.min && !can(b.dataset.min)) b.classList.add('hidden');
+    b.dataset.perm && b.classList.add('hidden');
     b.onclick = () => show(b.dataset.v);
   });
   icons();
   busy(true, 'جارٍ تحميل المنصة…');
   try {
     const b = await api('getBootstrap');
+    S.perms = b.perms || []; S.nextReqNo = b.nextReqNo;
+    $$('#tabs button[data-perm]').forEach(t => t.classList.toggle('hidden', !can(t.dataset.perm)));
+    if (!can('export')) ['#regCsv', '#rCsv', '#rPrint'].forEach(x => $(x).classList.add('hidden'));
+    if (can('users')) refreshReqBadge();
     S.lists = b.lists; S.users = b.users; S.deptGroups = b.deptGroups || []; S.saved = b.saved; S.settings = b.settings;
     $('#lnkFolder').href = b.folderUrl; $('#lnkSheet').href = b.sheetUrl;
-    if (!can('Admin')) $('#lnkSheet').classList.add('hidden');
+    if (!can('settings')) $('#lnkSheet').classList.add('hidden');
+    $('#reqNoPreview').value = S.nextReqNo || '';
     fillLists();
     buildNew(); buildReturn(); buildMySig(); bindFilters();
     await reload();
@@ -34,6 +39,7 @@ function show(v) {
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   $$('main > section').forEach(s => s.classList.toggle('hidden', s.id !== 'v-' + v));
   if (v === 'adm') loadAdmin();
+  if (v === 'usr') loadUsers();
   if (v === 'rep') renderReports();
   if (v === 'sigs') renderSigs();
   if (v === 'ret') fillRetSelect();
@@ -44,6 +50,7 @@ async function reload() {
   S.txns = d.txns.sort((a, b) => String(b.CreatedAt).localeCompare(String(a.CreatedAt)));
   S.devices = d.devices; S.sigs = d.sigs;
   renderDash(); renderRegister(); renderSigs(); fillRetSelect();
+  if (!$('#retAll').classList.contains('hidden')) renderRetAll();
   if (!$('#v-rep').classList.contains('hidden')) renderReports();
 }
 function fillLists() {
@@ -105,6 +112,7 @@ function buildNew() {
   f.ap_name.addEventListener('change', () => { const e = userEmailByName(f.ap_name.value); if (e) f.ap_email.value = e; sgApp.refresh(); });
   $('#reqSame').onchange = $('#appReq').onchange = toggleReqApp;
   toggleReqApp();
+  $('#purposeSel').onchange = togglePurpose;
   addDevRow();
   $('#addDev').onclick = () => addDevRow();
   $('#resetNew').onclick = () => resetNew();
@@ -134,8 +142,20 @@ function addDevRow(d) {
   tb.appendChild(tr); renum();
 }
 function renum() { $$('#devBody tr').forEach((tr, i) => tr.querySelector('.no').textContent = i + 1); }
+function purposeValue() {
+  const v = $('#purposeSel').value;
+  if (v !== '__other') return v;
+  const o = $('#purposeOther').value.trim();
+  if (!o) throw new Error('اكتب الغرض من التسليم في خانة «أخرى»');
+  return 'أخرى: ' + o;
+}
+function togglePurpose() {
+  const other = $('#purposeSel').value === '__other';
+  $('#purposeOther').classList.toggle('hidden', !other);
+  if (other) $('#purposeOther').focus(); else $('#purposeOther').value = '';
+}
 function resetNew() {
-  const f = $('#fNew'); f.reset(); f.handoverDate.value = today(); f.d_name.value = S.name; f.d_email.value = S.me;
+  const f = $('#fNew'); f.reset(); togglePurpose(); $('#reqNoPreview').value = S.nextReqNo || ''; f.handoverDate.value = today(); f.d_name.value = S.name; f.d_email.value = S.me;
   $('#devBody').innerHTML = ''; addDevRow(); [sgDel, sgRec, sgReq, sgApp].forEach(b => b.reset()); $('#ackNew').checked = false;
   $('#reqSame').checked = true; $('#appReq').checked = true; toggleReqApp();
 }
@@ -147,9 +167,9 @@ async function submitNew(ev) {
     const devices = $$('#devBody tr').map(tr => { const o = {}; $$('[data-k]', tr).forEach(i => o[i.dataset.k] = i.value.trim()); return o; });
     const p = {
       recipient: { name: f.r_name.value.trim(), empId: f.r_empId.value.trim(), email: f.r_email.value.trim(), mobile: f.r_mobile.value.trim(), dept: f.r_dept.value.trim(), jobTitle: f.r_jobTitle.value.trim() },
-      handoverDate: f.handoverDate.value, handoverType: f.handoverType.value, expectedReturnDate: f.expectedReturnDate.value, purpose: f.purpose.value.trim(), notes: f.notes.value.trim(),
+      handoverDate: f.handoverDate.value, handoverType: f.handoverType.value, expectedReturnDate: f.expectedReturnDate.value, purpose: purposeValue(), notes: f.notes.value.trim(),
       deliverer: { name: f.d_name.value.trim(), email: f.d_email.value.trim(), empId: f.d_empId.value.trim() },
-      costCenter: f.costCenter.value.trim(), requisitionNo: f.requisitionNo.value.trim(),
+      costCenter: f.costCenter.value.trim(),
       requester: { sameAsRecipient: $('#reqSame').checked, name: f.rq_name.value.trim(), email: f.rq_email.value.trim(), empId: f.rq_empId.value.trim() },
       approvalRequired: $('#appReq').checked,
       approver: { name: f.ap_name.value.trim(), title: f.ap_title.value.trim(), email: f.ap_email.value.trim() },
@@ -160,7 +180,8 @@ async function submitNew(ev) {
     busy(true, 'جارٍ حفظ المعاملة وإنشاء مجلدها والتواقيع…');
     const r = await api('saveHandover', p);
     busy(false);
-    toast('تم إصدار المعاملة ' + r.TxnID + ' — ' + STATUS_AR[r.Status], 'ok');
+    toast('تم إصدار المعاملة ' + r.TxnID + ' · طلب الصرف رقم ' + r.RequisitionNo + ' — ' + STATUS_AR[r.Status], 'ok');
+    S.nextReqNo = String(Number(r.RequisitionNo) + 1).padStart(String(r.RequisitionNo).length, '0');
     resetNew(); await reload(); openTxn(r.TxnID);
   } catch (e) { busy(false); toast(e.message, 'err'); }
 }
@@ -173,7 +194,14 @@ function buildReturn() {
   ['rt_name', 'rt_email'].forEach(n => f[n].addEventListener('input', () => sgRet.refresh()));
   ['rc_email'].forEach(n => f[n].addEventListener('input', () => sgRcv.refresh()));
   f.rc_name.addEventListener('change', () => { const e = userEmailByName(f.rc_name.value); if (e) f.rc_email.value = e; sgRcv.refresh(); });
-  $('#retSearch').oninput = fillRetSelect;
+  $('#retSearch').oninput = () => { fillRetSelect(); if (!$('#retAll').classList.contains('hidden')) renderRetAll(); };
+  $('#retAllBtn').onclick = () => {
+    const open = $('#retAll').classList.toggle('hidden') === false;
+    $('#retAllOpt').classList.toggle('hidden', !open);
+    $('#retAllBtn').innerHTML = open ? '<i data-lucide="eye-off"></i>إخفاء القائمة' : '<i data-lucide="list"></i>استعراض الكل';
+    icons(); if (open) renderRetAll();
+  };
+  $('#retAllStatuses').onchange = renderRetAll;
   $('#retTxn').onchange = () => pickReturn($('#retTxn').value);
   f.onsubmit = submitReturn;
 }
@@ -183,6 +211,18 @@ function fillRetSelect(pre) {
   const cur = typeof pre === 'string' ? pre : $('#retTxn').value;
   $('#retTxn').innerHTML = '<option value="">— اختر عهدة نشطة (' + list.length + ') —</option>' + list.map(t => '<option value="' + esc(t.TxnID) + '"' + (t.TxnID === cur ? ' selected' : '') + '>' + esc(t.TxnID + ' — ' + t.RecipientName + ' — ' + t.DevicesSummary).slice(0, 140) + '</option>').join('');
   if (cur && list.some(t => t.TxnID === cur)) pickReturn(cur); else if (!cur) pickReturn('');
+}
+function renderRetAll() {
+  const q = ($('#retSearch').value || '').toLowerCase(), all = $('#retAllStatuses').checked;
+  const L = S.txns.filter(t => all ? t.Status !== 'CANCELLED' : t.Status === 'ISSUED')
+    .filter(t => !q || [t.TxnID, t.RequisitionNo, t.RecipientName, t.RecipientDept, t.DevicesSummary].concat(devsOf(t.TxnID).map(d => d.SerialNumber + ' ' + d.AssetTag + ' ' + d.ItemCode)).join(' ').toLowerCase().includes(q));
+  $('#retAll').innerHTML = L.length ? '<table class="t"><thead><tr><th>رقم المعاملة</th><th>طلب الصرف</th><th>المستلم</th><th>الإدارة</th><th>الأجهزة</th><th>تاريخ التسليم</th><th>الإرجاع المتوقع</th><th>الحالة</th><th></th></tr></thead><tbody>' +
+    L.map(t => '<tr><td><b class="en">' + esc(t.TxnID) + '</b></td><td class="en">' + esc(t.RequisitionNo) + '</td><td>' + esc(t.RecipientName) + '</td><td>' + esc(t.RecipientDept) + '</td><td><small>' + esc(t.DevicesSummary) + '</small></td><td>' + d10(t.HandoverDate) + '</td><td>' +
+      (isOverdue(t) ? '<span class="chip over">' + d10(t.ExpectedReturnDate) + '</span>' : (d10(t.ExpectedReturnDate) || '—')) + '</td><td>' + chip(t.Status) + '</td><td class="row">' +
+      (t.Status === 'ISSUED' ? '<button class="btn blue sm" data-pick="' + esc(t.TxnID) + '">اختيار للإرجاع</button>' : '') + '<button class="btn ghost sm" data-open="' + esc(t.TxnID) + '">عرض</button></td></tr>').join('') + '</tbody></table>'
+    : '<div class="empty">لا توجد عُهد ' + (all ? '' : 'نشطة ') + 'مطابقة</div>';
+  $$('[data-pick]', $('#retAll')).forEach(b => b.onclick = () => { fillRetSelect(b.dataset.pick); $('#retTxn').value = b.dataset.pick; pickReturn(b.dataset.pick); $('#fRet').scrollIntoView({ behavior: 'smooth' }); });
+  $$('[data-open]', $('#retAll')).forEach(b => b.onclick = () => openTxn(b.dataset.open));
 }
 function pickReturn(id) {
   const f = $('#fRet');
@@ -270,16 +310,16 @@ async function openTxn(id) {
       '<a class="btn ghost sm" target="_blank" href="' + esc(t.FolderUrl) + '"><i data-lucide="folder-open"></i>مجلد المعاملة</a>' +
       (t.HandoverPdfUrl ? '<a class="btn ghost sm" target="_blank" href="' + esc(t.HandoverPdfUrl) + '"><i data-lucide="file-text"></i>PDF التسليم</a>' : '') +
       (t.ReturnPdfUrl ? '<a class="btn ghost sm" target="_blank" href="' + esc(t.ReturnPdfUrl) + '"><i data-lucide="file-check"></i>PDF الإرجاع</a>' : '') +
-      (t.Status === 'ISSUED' && can('Editor') ? '<button class="btn blue sm" id="mRet"><i data-lucide="package-check"></i>بدء الإرجاع</button>' : '') +
-      (can('Admin') && ['RETURNED', 'CANCELLED'].indexOf(t.Status) < 0 ? '<button class="btn red sm" id="mCancel">إلغاء</button>' : '') +
-      (can('Admin') && (t.HandoverPdfUrl || t.ReturnPdfUrl) ? '<button class="btn ghost sm" id="mPdf">إعادة توليد PDF</button>' : '') +
+      (t.Status === 'ISSUED' && can('return') ? '<button class="btn blue sm" id="mRet"><i data-lucide="package-check"></i>بدء الإرجاع</button>' : '') +
+      (can('cancel') && ['RETURNED', 'CANCELLED'].indexOf(t.Status) < 0 ? '<button class="btn red sm" id="mCancel">إلغاء</button>' : '') +
+      (can('cancel') && (t.HandoverPdfUrl || t.ReturnPdfUrl) ? '<button class="btn ghost sm" id="mPdf">إعادة توليد PDF</button>' : '') +
       '<button class="btn sm" id="mClose">✕</button>';
     $('#mActions').innerHTML = a;
     const pend = d.sigs.filter(s => s.Status === 'PENDING');
     let sigHtml = '<table class="t"><thead><tr><th>المرحلة</th><th>الدور</th><th>الموقّع</th><th>الحالة</th><th>الطريقة</th><th>التاريخ</th><th></th></tr></thead><tbody>' +
       d.sigs.map(s => '<tr><td>' + STAGE_AR[s.Stage] + '</td><td>' + ROLE_AR[s.Role] + '</td><td>' + esc(s.SignerName) + '<br><small class="en">' + esc(s.SignerEmail) + '</small></td><td>' +
         (s.Status === 'SIGNED' ? '<span class="chip st-RETURNED">موقّع</span>' : '<span class="chip st-PENDING_HANDOVER">معلّق</span>') + '</td><td>' + (METHOD_AR[s.Method] || '—') + '</td><td>' + dt16(s.SignedAt || s.RequestedAt) + '</td><td class="row">' +
-        (s.Status === 'PENDING' && can('Editor') && t.Status !== 'CANCELLED' ? '<button class="btn sm" data-sign="' + s.Stage + '|' + s.Role + '">توقيع حضوري</button>' + (s.SignerEmail ? '<button class="btn ghost sm" data-resend="' + s.Stage + '|' + s.Role + '">إعادة إرسال الرابط</button>' : '') : '') + '</td></tr>').join('') + '</tbody></table>';
+        (s.Status === 'PENDING' && can('sign') && t.Status !== 'CANCELLED' ? '<button class="btn sm" data-sign="' + s.Stage + '|' + s.Role + '">توقيع حضوري</button>' + (s.SignerEmail ? '<button class="btn ghost sm" data-resend="' + s.Stage + '|' + s.Role + '">إعادة إرسال الرابط</button>' : '') : '') + '</td></tr>').join('') + '</tbody></table>';
     $('#mBody').innerHTML = '<div class="card" style="padding:10px 12px"><h3 style="margin-bottom:8px"><i data-lucide="pen-tool"></i>التواقيع ' + (pend.length ? '— <span class="chip st-PENDING_HANDOVER">' + pend.length + ' معلّق</span>' : '') + '</h3><div class="tw">' + sigHtml + '</div></div>' +
       '<iframe class="docframe" id="docFrame"></iframe>';
     $('#docFrame').srcdoc = d.html;
@@ -451,31 +491,99 @@ function renderMySig() {
   if ($('#mySigDel')) $('#mySigDel').onclick = async () => { if (!confirm('حذف التوقيع المحفوظ؟')) return; busy(true); try { await api('deleteMySignature'); S.saved = ''; renderMySig(); toast('تم الحذف', 'ok'); } catch (e) { toast(e.message, 'err'); } busy(false); };
 }
 
-/* ===================== Admin ===================== */
+/* ===================== Settings ===================== */
 async function loadAdmin() {
-  if (!can('Admin')) return;
+  if (!can('settings')) return;
   busy(true);
   try {
     const d = await api('getAdminData');
-    renderUsers(d.users);
     const st = {}; d.settings.forEach(s => st[s.Key] = s.Value);
-    $('#sSig').value = st.SIG_DISPLAY || 'image'; $('#sAccess').value = st.ACCESS_MODE || 'LIST'; $('#sNotify').value = st.NOTIFY_ON_COMPLETE || 'yes';
+    $('#sSig').value = st.SIG_DISPLAY || 'image'; $('#sAccess').value = st.ACCESS_MODE || 'LIST'; $('#sNotify').value = st.NOTIFY_ON_COMPLETE || 'yes'; $('#sReqStart').value = st.REQ_SEQ_START || '1';
     $('#lTypes').value = d.lists.DeviceTypes.join('\n'); $('#lDepts').value = d.lists.Departments.join('\n'); $('#lConds').value = d.lists.Conditions.join('\n'); $('#lUnits').value = d.lists.Units.join('\n');
     $('#logTable').innerHTML = d.log.length ? '<table class="t"><thead><tr><th>البريد</th><th>التاريخ</th><th>الوقت</th><th>الإجراء</th></tr></thead><tbody>' + d.log.map(l => '<tr><td class="en">' + esc(l.Email) + '</td><td>' + esc(d10(l.Date)) + '</td><td>' + esc(l.Time) + '</td><td>' + esc(l.Action) + '</td></tr>').join('') + '</tbody></table>' : '<div class="empty">لا يوجد</div>';
   } catch (e) { toast(e.message, 'err'); }
   busy(false);
 }
-function renderUsers(users) {
-  $('#uTable').innerHTML = '<table class="t"><thead><tr><th>البريد</th><th>الاسم</th><th>الصلاحية</th><th>نشط</th><th></th></tr></thead><tbody>' + users.map(u => '<tr><td class="en">' + esc(u.Email) + '</td><td>' + esc(u.Name) + '</td><td>' + esc(u.Role) + '</td><td>' + (String(u.Active).toUpperCase() === 'FALSE' ? '✕' : '✔') + '</td><td class="row"><button class="btn ghost sm" data-ed="' + esc(u.Email) + '">تعديل</button><button class="btn red sm" data-rm="' + esc(u.Email) + '">حذف</button></td></tr>').join('') + '</tbody></table>';
-  $$('[data-ed]').forEach(b => b.onclick = () => { const u = users.find(x => x.Email === b.dataset.ed); $('#uEmail').value = u.Email; $('#uName').value = u.Name; $('#uRole').value = u.Role; });
-  $$('[data-rm]').forEach(b => b.onclick = async () => { if (!confirm('حذف ' + b.dataset.rm + '؟')) return; try { renderUsers(await api('removeUser', b.dataset.rm)); toast('تم الحذف', 'ok'); } catch (e) { toast(e.message, 'err'); } });
+
+/* ===================== Users & permissions control panel ===================== */
+let UP = null, uEditing = '';
+async function refreshReqBadge() {
+  try { UP = await api('getUsersPanel'); badge(); } catch (e) { }
 }
+function badge() {
+  const n = UP ? UP.requests.filter(r => r.Status === 'PENDING').length : 0;
+  $('#reqBadge').textContent = n; $('#reqBadge').classList.toggle('hidden', !n);
+}
+async function loadUsers() {
+  if (!can('users')) return;
+  busy(true);
+  try { UP = await api('getUsersPanel'); renderUsersPanel(); } catch (e) { toast(e.message, 'err'); }
+  busy(false);
+}
+function permChips(perms) { return perms.map(p => '<span class="chip st-ISSUED" style="margin:1px" title="' + esc(UP.perms[p]) + '">' + esc(p) + '</span>').join(''); }
+function rolePerms(role) { return role === 'Custom' ? null : (UP.rolePerms[role] || []); }
+function renderPermBoxes(selected) {
+  const role = $('#uRole').value, preset = rolePerms(role), sel = preset || selected || ['view'];
+  $('#uPermHint').textContent = preset ? '(محددة تلقائياً حسب الدور — اختر «مخصص» لتعديلها)' : '(اختر الصلاحيات المطلوبة — «view» إلزامية)';
+  $('#uPerms').innerHTML = Object.keys(UP.perms).map(p => '<label class="row" style="gap:6px;font-size:13px;border:1px solid var(--bd);border-radius:4px;padding:6px 8px;background:' + (sel.indexOf(p) > -1 ? 'var(--pl)' : '#fff') + '"><input type="checkbox" value="' + p + '" style="width:auto"' + (sel.indexOf(p) > -1 ? ' checked' : '') + (preset || p === 'view' ? ' disabled' : '') + '> <b class="en">' + p + '</b> — ' + esc(UP.perms[p]) + '</label>').join('');
+}
+function resetUserForm() {
+  uEditing = ''; $('#uFormTitle').textContent = 'إضافة مستخدم';
+  $('#uEmail').value = ''; $('#uEmail').disabled = false; $('#uName').value = ''; $('#uDept').value = ''; $('#uRole').value = 'Editor'; $('#uActive').checked = true; renderPermBoxes();
+}
+function editUser(email) {
+  const u = UP.users.find(x => x.Email === email); if (!u) return;
+  uEditing = email; $('#uFormTitle').textContent = 'تعديل المستخدم: ' + email;
+  $('#uEmail').value = u.Email; $('#uEmail').disabled = true; $('#uName').value = u.Name || ''; $('#uDept').value = u.Department || ''; $('#uRole').value = u.Role; $('#uActive').checked = !!u.Active;
+  renderPermBoxes(u.Permissions); $('#uEmail').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function renderUsersPanel() {
+  badge();
+  if (!$('#uRole').options.length) {
+    $('#uRole').innerHTML = Object.keys(UP.roleLabels).map(r => '<option value="' + r + '">' + esc(UP.roleLabels[r]) + '</option>').join('');
+    $('#uRoleF').innerHTML = '<option value="">الكل</option>' + Object.keys(UP.roleLabels).map(r => '<option value="' + r + '">' + esc(UP.roleLabels[r]) + '</option>').join('');
+    $('#uRole').onchange = () => renderPermBoxes();
+    ['uSearch', 'uRoleF', 'uActF'].forEach(id => $('#' + id).addEventListener('input', renderUserTable));
+    resetUserForm();
+  }
+  const U = UP.users, pend = UP.requests.filter(r => r.Status === 'PENDING');
+  $('#uKpis').innerHTML = kpi(U.length, 'إجمالي المستخدمين', '') + kpi(U.filter(u => u.Active).length, 'نشطون', 'o') + kpi(U.filter(u => u.Role === 'Admin').length, 'مسؤولون', '') +
+    kpi(U.filter(u => u.Role === 'Editor').length, 'محررون', 'b') + kpi(U.filter(u => u.Role === 'Viewer').length, 'مشاهدون', '') + kpi(pend.length, 'طلبات وصول معلّقة', 'w');
+  $('#uReqs').innerHTML = pend.length ? '<table class="t"><thead><tr><th>البريد</th><th>ملاحظة</th><th>التاريخ</th><th>الدور الممنوح</th><th></th></tr></thead><tbody>' + pend.map(r => '<tr><td class="en">' + esc(r.Email) + '</td><td>' + esc(r.Note) + '</td><td>' + dt16(r.Timestamp) + '</td><td><select data-rr="' + esc(r.Email) + '">' + ['Viewer', 'Editor', 'Admin'].map(x => '<option value="' + x + '">' + esc(UP.roleLabels[x]) + '</option>').join('') + '</select></td><td class="row"><button class="btn sm" data-ok="' + esc(r.Email) + '">اعتماد</button><button class="btn red sm" data-no="' + esc(r.Email) + '">رفض</button></td></tr>').join('') + '</tbody></table>' : '<div class="empty">لا توجد طلبات معلّقة ✔</div>';
+  $$('[data-ok]').forEach(b => b.onclick = () => decide(b.dataset.ok, true, $('[data-rr="' + b.dataset.ok + '"]').value));
+  $$('[data-no]').forEach(b => b.onclick = () => { if (confirm('رفض طلب ' + b.dataset.no + '؟')) decide(b.dataset.no, false); });
+  renderUserTable();
+  $('#uMatrix').innerHTML = '<table class="t"><thead><tr><th>الصلاحية</th><th>الوصف</th>' + ['Admin', 'Editor', 'Viewer'].map(r => '<th style="text-align:center">' + esc(UP.roleLabels[r]) + '</th>').join('') + '<th style="text-align:center">' + esc(UP.roleLabels.Custom) + '</th></tr></thead><tbody>' +
+    Object.keys(UP.perms).map(p => '<tr><td class="en"><b>' + p + '</b></td><td>' + esc(UP.perms[p]) + '</td>' + ['Admin', 'Editor', 'Viewer'].map(r => '<td style="text-align:center">' + (UP.rolePerms[r].indexOf(p) > -1 ? '✔' : '—') + '</td>').join('') + '<td style="text-align:center">حسب الاختيار</td></tr>').join('') + '</tbody></table>';
+}
+function renderUserTable() {
+  const q = $('#uSearch').value.trim().toLowerCase(), rf = $('#uRoleF').value, af = $('#uActF').value;
+  const L = UP.users.filter(u => (!q || (u.Email + ' ' + (u.Name || '')).toLowerCase().includes(q)) && (!rf || u.Role === rf) && (af === '' || String(+u.Active) === af));
+  $('#uTable').innerHTML = L.length ? '<table class="t"><thead><tr><th>المستخدم</th><th>الإدارة</th><th>الدور</th><th>الصلاحيات</th><th>آخر دخول</th><th>الحالة</th><th></th></tr></thead><tbody>' + L.map(u =>
+    '<tr><td><b>' + esc(u.Name || '—') + '</b>' + (u.Owner ? ' <span class="chip st-RETURNED">المالك</span>' : '') + '<br><small class="en">' + esc(u.Email) + '</small></td><td>' + esc(u.Department || '') + '</td><td>' + esc(UP.roleLabels[u.Role] || u.Role) + '</td><td>' + permChips(u.Permissions) + '</td><td>' + (dt16(u.LastLogin) || '—') + '</td><td>' +
+    (u.Active ? '<span class="chip st-RETURNED">نشط</span>' : '<span class="chip st-CANCELLED">معطّل</span>') + '</td><td class="row"><button class="btn ghost sm" data-ue="' + esc(u.Email) + '">تعديل</button>' +
+    (u.Owner || u.Email === S.me ? '' : '<button class="btn ghost sm" data-ua="' + esc(u.Email) + '">' + (u.Active ? 'تعطيل' : 'تفعيل') + '</button><button class="btn red sm" data-ud="' + esc(u.Email) + '">حذف</button>') + '</td></tr>').join('') + '</tbody></table>' : '<div class="empty">لا يوجد مستخدمون مطابقون</div>';
+  $$('[data-ue]').forEach(b => b.onclick = () => editUser(b.dataset.ue));
+  $$('[data-ua]').forEach(b => b.onclick = async () => { const u = UP.users.find(x => x.Email === b.dataset.ua); busy(true); try { UP = await api('setUserActive', u.Email, !u.Active); renderUsersPanel(); toast('تم التحديث', 'ok'); } catch (e) { toast(e.message, 'err'); } busy(false); });
+  $$('[data-ud]').forEach(b => b.onclick = async () => { if (!confirm('حذف المستخدم ' + b.dataset.ud + '؟')) return; busy(true); try { UP = await api('removeUser', b.dataset.ud); renderUsersPanel(); toast('تم الحذف', 'ok'); } catch (e) { toast(e.message, 'err'); } busy(false); });
+}
+async function decide(email, ok, role) {
+  busy(true, ok ? 'جارٍ الاعتماد وإشعار المستخدم…' : 'جارٍ الرفض…');
+  try { UP = await api('decideAccessRequest', email, ok, role || 'Viewer', []); renderUsersPanel(); toast(ok ? 'تم اعتماد الطلب وإشعار المستخدم' : 'تم رفض الطلب', 'ok'); } catch (e) { toast(e.message, 'err'); }
+  busy(false);
+}
+$('#uCancel').onclick = () => resetUserForm();
 $('#uSave').onclick = async () => {
-  try { renderUsers(await api('saveUser', { Email: $('#uEmail').value.trim(), Name: $('#uName').value.trim(), Role: $('#uRole').value })); $('#uEmail').value = ''; $('#uName').value = ''; toast('تم الحفظ', 'ok'); } catch (e) { toast(e.message, 'err'); }
+  const perms = $$('#uPerms input:checked').map(i => i.value);
+  const u = { Email: uEditing || $('#uEmail').value.trim(), Name: $('#uName').value.trim(), Department: $('#uDept').value.trim(), Role: $('#uRole').value, Permissions: perms, Active: $('#uActive').checked };
+  if (!u.Email) return toast('أدخل البريد الجامعي', 'err');
+  busy(true);
+  try { UP = await api('saveUser', u); renderUsersPanel(); resetUserForm(); toast('تم حفظ المستخدم وصلاحياته', 'ok'); } catch (e) { toast(e.message, 'err'); }
+  busy(false);
 };
 $('#sSave').onclick = async () => {
   busy(true);
-  try { await api('saveSetting', 'SIG_DISPLAY', $('#sSig').value); await api('saveSetting', 'ACCESS_MODE', $('#sAccess').value); S.settings = await api('saveSetting', 'NOTIFY_ON_COMPLETE', $('#sNotify').value); toast('تم حفظ الإعدادات', 'ok'); } catch (e) { toast(e.message, 'err'); }
+  try { await api('saveSetting', 'SIG_DISPLAY', $('#sSig').value); await api('saveSetting', 'ACCESS_MODE', $('#sAccess').value); await api('saveSetting', 'REQ_SEQ_START', String(Math.max(1, Number($('#sReqStart').value) || 1))); S.settings = await api('saveSetting', 'NOTIFY_ON_COMPLETE', $('#sNotify').value); toast('تم حفظ الإعدادات', 'ok'); } catch (e) { toast(e.message, 'err'); }
   busy(false);
 };
 $('#lSave').onclick = async () => {

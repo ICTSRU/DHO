@@ -147,7 +147,8 @@ const HEAD = {
     'ReturnCondition', 'ReturnNotes', 'ItemCode', 'Unit', 'QtyRequested', 'QtyIssued', 'Remarks'],
   Signatures: ['SigID', 'TxnID', 'Stage', 'Role', 'SignerName', 'SignerEmail', 'Status', 'Method', 'RequestedAt',
     'RequestedBy', 'SignedAt', 'SignedByAccount', 'FileId', 'Hash', 'Token'],
-  Users: ['Email', 'Name', 'Role', 'Active', 'AddedAt'],
+  Users: ['Email', 'Name', 'Role', 'Active', 'AddedAt', 'Permissions', 'Department', 'UpdatedAt', 'UpdatedBy'],
+  AccessRequests: ['Timestamp', 'Email', 'Note', 'Status', 'Role', 'DecidedBy', 'DecidedAt'],
   Lists: ['DeviceTypes', 'Departments', 'Conditions', 'Units'],
   SavedSignatures: ['Email', 'Name', 'FileId', 'UpdatedAt'],
   Settings: ['Key', 'Value', 'Description'],
@@ -261,7 +262,9 @@ function setup() {
     ['SIG_DISPLAY', 'image', 'image = عرض صورة التوقيع في المحضر · stamp = ختم "موقّع إلكترونياً" فقط'],
     ['ACCESS_MODE', 'LIST', 'LIST = المستخدمون المضافون فقط · DOMAIN = كل حسابات sr.edu.sa (بصلاحية مشاهدة)'],
     ['NOTIFY_ON_COMPLETE', 'yes', 'إرسال نسخة PDF من المحضر للمستلم والمُسلِّم عند اكتمال التواقيع'],
-    ['TXN_PREFIX', 'DH', 'بادئة رقم المعاملة (DH-2026-0001)']
+    ['TXN_PREFIX', 'DH', 'بادئة رقم المعاملة (DH-2026-0001)'],
+    ['REQ_SEQ_START', '1', 'أول رقم في تسلسل طلب الصرف — اضبطه ليكمل تسلسل الدفاتر الورقية'],
+    ['REQ_SEQ_DIGITS', '5', 'عدد خانات رقم طلب الصرف (00001)']
   ];
   const have = readAll_('Settings').map(function (r) { return r.Key; });
   defaults.forEach(function (d) { if (have.indexOf(d[0]) < 0) append_('Settings', { Key: d[0], Value: d[1], Description: d[2] }); });
@@ -275,10 +278,49 @@ function isDomain_(e) { return /@/.test(e) && e.split('@')[1] === CONFIG.DOMAIN;
 function lc_(s) { return String(s || '').trim().toLowerCase(); }
 function isActive_(u) { return !(u.Active === false || String(u.Active).toUpperCase() === 'FALSE'); }
 
+/* Permission model — roles are presets; role "Custom" uses the Permissions column. */
+const PERMS = {
+  view: 'استعراض السجل ولوحة المتابعة والتقارير',
+  handover: 'إنشاء معاملات التسليم',
+  return: 'تسجيل الإرجاع وإخلاء العهدة',
+  sign: 'التوقيع الحضوري وإعادة إرسال روابط التوقيع',
+  export: 'تصدير CSV وطباعة التقارير',
+  cancel: 'إلغاء المعاملات وإعادة توليد PDF',
+  users: 'إدارة المستخدمين والصلاحيات وطلبات الوصول',
+  settings: 'إعدادات المنصة والقوائم وسجل الدخول'
+};
+const ROLE_PERMS = {
+  Admin: Object.keys(PERMS),
+  Editor: ['view', 'handover', 'return', 'sign', 'export'],
+  Viewer: ['view', 'export']
+};
+const ROLE_LABELS = { Admin: 'مسؤول (Admin)', Editor: 'محرر (Editor)', Viewer: 'مشاهد (Viewer)', Custom: 'مخصص (Custom)' };
+
+function userRec_(email) { return readAll_('Users').find(function (x) { return lc_(x.Email) === email; }); }
+function permsOf_(email) {
+  if (email === CONFIG.OWNER) return ROLE_PERMS.Admin.slice();
+  const u = userRec_(email);
+  if (u && !isActive_(u)) return [];
+  const role = u ? (u.Role || 'Viewer') : (setting_('ACCESS_MODE') === 'DOMAIN' ? 'Viewer' : '');
+  if (!role) return [];
+  if (role === 'Custom') {
+    return String(u.Permissions || '').split(',').map(function (x) { return x.trim(); }).filter(function (x) { return PERMS[x]; });
+  }
+  return (ROLE_PERMS[role] || ROLE_PERMS.Viewer).slice();
+}
+function needPerm_(perm) {
+  const e = currentEmail_();
+  if (!e || !isDomain_(e)) throw new Error('غير مصرح: يلزم الدخول بحساب @' + CONFIG.DOMAIN);
+  const perms = permsOf_(e);
+  const list = [].concat(perm);
+  if (!perms.length || !list.some(function (p) { return perms.indexOf(p) > -1; })) throw new Error('لا تملك صلاحية: ' + list.map(function (p) { return PERMS[p] || p; }).join(' / '));
+  return { email: e, role: roleOf_(e), name: nameOf_(e), perms: perms };
+}
+
 function roleOf_(email) {
   if (email === CONFIG.OWNER) return 'Admin';
   const u = readAll_('Users').find(function (x) { return lc_(x.Email) === email; });
-  if (u) return isActive_(u) ? (u.Role || 'Viewer') : null;
+  if (u) return isActive_(u) && permsOf_(email).length ? (u.Role || 'Viewer') : null;
   return setting_('ACCESS_MODE') === 'DOMAIN' ? 'Viewer' : null;
 }
 
@@ -309,9 +351,14 @@ function logAccess_(email, action) {
 function requestAccess(note) {
   const e = currentEmail_();
   if (!e || !isDomain_(e)) throw new Error('غير مصرح');
-  sendMail_(CONFIG.OWNER, 'طلب صلاحية — ' + CONFIG.APP_TITLE,
+  const pend = readAll_('AccessRequests').find(function (r) { return lc_(r.Email) === e && r.Status === 'PENDING'; });
+  if (pend) update_('AccessRequests', pend._row, { Note: note || pend.Note, Timestamp: nowIso_() });
+  else append_('AccessRequests', { Timestamp: nowIso_(), Email: e, Note: note || '', Status: 'PENDING' });
+  const admins = [CONFIG.OWNER].concat(readAll_('Users').filter(function (u) { return isActive_(u) && permsOf_(lc_(u.Email)).indexOf('users') > -1; }).map(function (u) { return lc_(u.Email); }))
+    .filter(function (x, i, a) { return a.indexOf(x) === i; });
+  sendMail_(admins.join(','), 'طلب صلاحية — ' + CONFIG.APP_TITLE,
     mailWrap_('طلب صلاحية دخول', '<p>يطلب المستخدم <b>' + esc_(e) + '</b> صلاحية الدخول إلى المنصة.</p>' +
-      (note ? '<p>ملاحظة: ' + esc_(note) + '</p>' : '') + '<p>للإضافة: ورقة <b>Users</b> أو صفحة الإدارة في المنصة.</p>'));
+      (note ? '<p>ملاحظة: ' + esc_(note) + '</p>' : '') + '<p>للمراجعة والاعتماد: تبويب <b>المستخدمون والصلاحيات</b> في المنصة.</p><p><a href="' + ScriptApp.getService().getUrl() + '">فتح المنصة</a></p>'));
   logAccess_(e, 'access-request');
   return true;
 }
@@ -406,9 +453,9 @@ function d10_(s) { return String(s || '').slice(0, 10); }
 
 /* ============================ Bootstrap & reads ============================ */
 function getBootstrap() {
-  const me = need_('Viewer');
+  const me = needPerm_('view');
   return {
-    me: me, lists: getLists_(), settings: settingsObj_(), saved: savedSigDataUrl_(me.email),
+    me: me, perms: me.perms, permLabels: PERMS, nextReqNo: nextReqNo_(), lists: getLists_(), settings: settingsObj_(), saved: savedSigDataUrl_(me.email),
     users: readAll_('Users').filter(isActive_).map(function (u) { return { email: lc_(u.Email), name: u.Name, role: u.Role }; }),
     deptGroups: deptGroups_(), url: ScriptApp.getService().getUrl(), version: APP_VERSION,
     sheetUrl: ss_().getUrl(), folderUrl: DriveApp.getFolderById(CONFIG.TXN_FOLDER_ID).getUrl()
@@ -425,7 +472,7 @@ function deptGroups_() {
 }
 
 function listTransactions() {
-  need_('Viewer');
+  needPerm_('view');
   return {
     txns: readAll_('Transactions').map(strip_),
     devices: readAll_('Devices').map(strip_),
@@ -456,7 +503,7 @@ function getTxnFull_(id, withImages) {
 function stageOf_(t) { return (t.Status === 'PENDING_RETURN' || t.Status === 'RETURNED' || t.ReturnDate) ? 'RETURN' : 'HANDOVER'; }
 
 function getDocHtml(id) {
-  const me = need_('Viewer');
+  const me = needPerm_('view');
   const f = getTxnFull_(id, true);
   return {
     html: docHtml_(f, stageOf_(f.txn), false), txn: strip_(f.txn), devices: f.devices.map(strip_),
@@ -466,7 +513,7 @@ function getDocHtml(id) {
 
 /* ============================ Handover ============================ */
 function saveHandover(p) {
-  const me = need_('Editor');
+  const me = needPerm_('handover');
   p = p || {};
   const r = p.recipient || {}, dl = p.deliverer || {}, sg = p.signatures || {};
   const rq = p.requester || {}, ap = p.approver || {};
@@ -516,7 +563,7 @@ function saveHandover(p) {
       HandoverDate: p.handoverDate, ExpectedReturnDate: p.expectedReturnDate, DevicesCount: devRows.length,
       DevicesSummary: summary_(devRows), HandoverNotes: p.notes, DeliveredByName: dl.name, DeliveredByEmail: lc_(dl.email),
       FolderId: folder.getId(), FolderUrl: folder.getUrl(), UpdatedAt: now, AppVersion: APP_VERSION,
-      RequisitionNo: p.requisitionNo, CostCenter: p.costCenter,
+      RequisitionNo: nextReqNo_(), CostCenter: p.costCenter,
       RequesterName: reqSame ? r.name : rq.name, RequesterEmail: lc_(reqSame ? r.email : rq.email),
       RequesterEmpID: reqSame ? r.empId : rq.empId, RequesterIsRecipient: reqSame ? 'TRUE' : 'FALSE',
       ApprovalRequired: needApp ? 'TRUE' : 'FALSE', ApproverName: needApp ? ap.name : '', ApproverTitle: needApp ? ap.title : '',
@@ -550,6 +597,16 @@ function checkDuplicates_(devs) {
     const hit = issued.find(function (x) { return (sn && lc_(x.SerialNumber) === sn) || (at && lc_(x.AssetTag) === at); });
     if (hit) throw new Error('الجهاز (' + (d.serial || d.asset) + ') مسجّل كعهدة نشطة في المعاملة ' + hit.TxnID + ' — يجب إرجاعه أولاً');
   });
+}
+
+/** Auto serial for the Materials Issue Requisition number (continues from Settings.REQ_SEQ_START). */
+function nextReqNo_() {
+  const start = Number(setting_('REQ_SEQ_START') || 1) || 1;
+  const digits = Number(setting_('REQ_SEQ_DIGITS') || 5) || 5;
+  let max = 0;
+  readAll_('Transactions').forEach(function (t) { const n = Number(String(t.RequisitionNo || '').replace(/\D/g, '')); if (n > max) max = n; });
+  const next = Math.max(max + 1, start);
+  return ('0000000000' + next).slice(-Math.max(digits, String(next).length));
 }
 
 function nextId_() {
@@ -609,7 +666,7 @@ function findSig_(id, stage, role) {
 
 /** In-person signing from the record view (e.g. recipient signs on the technician's device later). */
 function signInPerson(id, stage, role, val) {
-  const me = need_('Editor');
+  const me = needPerm_('sign');
   const s = findSig_(id, stage, role);
   if (!s) throw new Error('لا يوجد طلب توقيع');
   if (s.Status === 'SIGNED') throw new Error('تم التوقيع مسبقاً');
@@ -620,7 +677,7 @@ function signInPerson(id, stage, role, val) {
 }
 
 function resendSignRequest(id, stage, role) {
-  need_('Editor');
+  needPerm_('sign');
   const s = findSig_(id, stage, role);
   if (!s || s.Status === 'SIGNED') throw new Error('لا يوجد توقيع معلّق');
   if (!isDomain_(s.SignerEmail)) throw new Error('لا يوجد بريد جامعي للموقّع');
@@ -702,7 +759,7 @@ function afterSign_(id) {
   }
   writeJson_(id);
   const nt = readAll_('Transactions').find(function (x) { return x.TxnID === id; });
-  return { TxnID: id, Status: nt.Status, FolderUrl: nt.FolderUrl, HandoverPdfUrl: nt.HandoverPdfUrl, ReturnPdfUrl: nt.ReturnPdfUrl };
+  return { TxnID: id, RequisitionNo: nt.RequisitionNo, Status: nt.Status, FolderUrl: nt.FolderUrl, HandoverPdfUrl: nt.HandoverPdfUrl, ReturnPdfUrl: nt.ReturnPdfUrl };
 }
 
 function notifyComplete_(id, stage, file) {
@@ -721,7 +778,7 @@ function notifyComplete_(id, stage, file) {
 
 /* ============================ Return ============================ */
 function startReturn(p) {
-  const me = need_('Editor');
+  const me = needPerm_('return');
   p = p || {};
   const t = readAll_('Transactions').find(function (x) { return x.TxnID === p.txnId; });
   if (!t) throw new Error('المعاملة غير موجودة');
@@ -848,7 +905,7 @@ function docHtml_(f, stage, forPdf) {
     '</style></head><body>' +
     '<div class="top">' + logo(L.sru, 'l1') + '<div style="text-align:center;font-size:10px;color:#6b5a80">الإدارة التنفيذية للاتصالات وتقنية المعلومات<br>مركز عمليات تقنية المعلومات (ITOC)</div>' + logo(L.ictd, 'l2') + '</div>' +
     '<div class="ttl"><h1>' + (ret ? 'محضر إرجاع عهدة أجهزة وإخلاء طرف' : 'طلب صرف مواد ومحضر تسليم عهدة أجهزة') + '</h1><div class="en">' + (ret ? 'Device Return & Custody Clearance Record' : 'Materials Issue Requisition & Device Handover Record') + ' · ' + FORM_REF + '</div></div>' +
-    '<div class="meta"><span>رقم المعاملة: <b class="en">' + esc_(t.TxnID) + '</b></span>' + (t.RequisitionNo ? '<span>رقم طلب الصرف (الورقي): <b class="en">' + esc_(t.RequisitionNo) + '</b></span>' : '') + '<span>الحالة: <b>' + statusTxt + '</b></span><span>تاريخ الإنشاء: ' + fmtDT_(t.CreatedAt) + '</span></div>' +
+    '<div class="meta"><span>رقم المعاملة: <b class="en">' + esc_(t.TxnID) + '</b></span>' + (t.RequisitionNo ? '<span>رقم طلب الصرف: <b class="en">' + esc_(t.RequisitionNo) + '</b></span>' : '') + '<span>الحالة: <b>' + statusTxt + '</b></span><span>تاريخ الإنشاء: ' + fmtDT_(t.CreatedAt) + '</span></div>' +
     '<h2>أولاً: بيانات المستلم</h2>' + kv([
       ['الاسم', t.RecipientName, 'الرقم الوظيفي', t.RecipientEmployeeID],
       ['الإدارة / الجهة — Div/Dept', t.RecipientDept, 'رقم مركز التكلفة — Cost Center', t.CostCenter],
@@ -916,39 +973,97 @@ function deleteMySignature() {
 
 /* ============================ Admin ============================ */
 function getAdminData() {
-  need_('Admin');
+  needPerm_('settings');
   return {
-    users: readAll_('Users').map(strip_), settings: readAll_('Settings').map(strip_), lists: getLists_(),
+    settings: readAll_('Settings').map(strip_), lists: getLists_(),
     log: readAll_('AccessLog').slice(-200).reverse().map(strip_)
   };
 }
+
+/* ---------- User control panel (لوحة المستخدمين والصلاحيات) ---------- */
+function getUsersPanel() {
+  needPerm_('users');
+  const last = {};
+  readAll_('AccessLog').forEach(function (l) { const e = lc_(l.Email); if (!last[e] || String(l.Timestamp) > last[e]) last[e] = String(l.Timestamp); });
+  const users = readAll_('Users').map(function (u) {
+    const e = lc_(u.Email);
+    return {
+      Email: e, Name: u.Name, Role: u.Role || 'Viewer', Active: isActive_(u), Department: u.Department,
+      Permissions: permsOf_(e), AddedAt: u.AddedAt, UpdatedAt: u.UpdatedAt, UpdatedBy: u.UpdatedBy, LastLogin: last[e] || '', Owner: e === CONFIG.OWNER
+    };
+  });
+  const requests = readAll_('AccessRequests').map(strip_).reverse();
+  return { users: users, requests: requests, perms: PERMS, rolePerms: ROLE_PERMS, roleLabels: ROLE_LABELS, owner: CONFIG.OWNER };
+}
+
 function saveUser(u) {
-  need_('Admin');
+  const me = needPerm_('users');
   const email = lc_(u.Email);
   if (!isDomain_(email)) throw new Error('البريد يجب أن يكون @' + CONFIG.DOMAIN);
-  if (['Admin', 'Editor', 'Viewer'].indexOf(u.Role) < 0) throw new Error('صلاحية غير صحيحة');
-  const r = readAll_('Users').find(function (x) { return lc_(x.Email) === email; });
-  const rec = { Email: email, Name: u.Name || '', Role: u.Role, Active: u.Active === false ? 'FALSE' : 'TRUE' };
+  if (!ROLE_LABELS[u.Role]) throw new Error('دور غير صحيح');
+  let perms = '';
+  if (u.Role === 'Custom') {
+    perms = (u.Permissions || []).filter(function (p) { return PERMS[p]; });
+    if (perms.indexOf('view') < 0) perms.unshift('view');
+    perms = perms.join(',');
+  }
+  if (email === me.email && (u.Active === false || (u.Role === 'Custom' ? perms.split(',') : ROLE_PERMS[u.Role]).indexOf('users') < 0) && email !== CONFIG.OWNER) {
+    throw new Error('لا يمكنك إزالة صلاحية إدارة المستخدمين عن حسابك أو تعطيله');
+  }
+  const r = userRec_(email);
+  const rec = {
+    Email: email, Name: u.Name || (r && r.Name) || '', Role: u.Role, Active: u.Active === false ? 'FALSE' : 'TRUE',
+    Permissions: perms, Department: u.Department || (r && r.Department) || '', UpdatedAt: nowIso_(), UpdatedBy: me.email
+  };
   if (r) update_('Users', r._row, rec); else append_('Users', Object.assign(rec, { AddedAt: nowIso_() }));
-  return readAll_('Users').map(strip_);
+  return getUsersPanel();
 }
+
+function setUserActive(email, active) {
+  const me = needPerm_('users');
+  email = lc_(email);
+  if (email === CONFIG.OWNER) throw new Error('لا يمكن تعطيل مالك المنصة');
+  if (email === me.email) throw new Error('لا يمكنك تعطيل حسابك');
+  const r = userRec_(email);
+  if (!r) throw new Error('المستخدم غير موجود');
+  update_('Users', r._row, { Active: active ? 'TRUE' : 'FALSE', UpdatedAt: nowIso_(), UpdatedBy: me.email });
+  return getUsersPanel();
+}
+
 function removeUser(email) {
-  need_('Admin');
+  const me = needPerm_('users');
   email = lc_(email);
   if (email === CONFIG.OWNER) throw new Error('لا يمكن حذف مالك المنصة');
-  const r = readAll_('Users').find(function (x) { return lc_(x.Email) === email; });
+  if (email === me.email) throw new Error('لا يمكنك حذف حسابك');
+  const r = userRec_(email);
   if (r) sh_('Users').deleteRow(r._row);
-  return readAll_('Users').map(strip_);
+  return getUsersPanel();
+}
+
+function decideAccessRequest(email, approve, role, permissions) {
+  const me = needPerm_('users');
+  email = lc_(email);
+  const req = readAll_('AccessRequests').find(function (r) { return lc_(r.Email) === email && r.Status === 'PENDING'; });
+  if (!req) throw new Error('لا يوجد طلب معلّق لهذا الحساب');
+  if (approve) saveUser({ Email: email, Name: '', Role: role || 'Viewer', Permissions: permissions || [], Active: true });
+  update_('AccessRequests', req._row, { Status: approve ? 'APPROVED' : 'REJECTED', Role: approve ? (role || 'Viewer') : '', DecidedBy: me.email, DecidedAt: nowIso_() });
+  try {
+    sendMail_(email, (approve ? 'تم منحك صلاحية — ' : 'بخصوص طلب الصلاحية — ') + CONFIG.APP_TITLE,
+      mailWrap_(approve ? 'تم اعتماد طلب الصلاحية' : 'تعذر اعتماد طلب الصلاحية',
+        approve ? '<p>تم منحك صلاحية <b>' + esc_(ROLE_LABELS[role || 'Viewer']) + '</b> في المنصة.</p><p><a href="' + ScriptApp.getService().getUrl() + '">الدخول إلى المنصة</a></p>'
+          : '<p>نعتذر، لم يتم اعتماد طلب الصلاحية حالياً. للاستفسار: ' + CONFIG.SUPPORT_EMAIL + '</p>'));
+  } catch (e) { }
+  return getUsersPanel();
 }
 function saveSetting(key, value) {
-  need_('Admin');
+  needPerm_('settings');
   const r = readAll_('Settings').find(function (x) { return x.Key === key; });
   if (r) update_('Settings', r._row, { Value: value }); else append_('Settings', { Key: key, Value: value });
   _settings = null;
   return settingsObj_();
 }
 function saveList(name, values) {
-  need_('Admin');
+  needPerm_('settings');
   const col = HEAD.Lists.indexOf(name) + 1;
   if (col < 1) throw new Error('قائمة غير معروفة');
   const sh = sh_('Lists');
@@ -959,7 +1074,7 @@ function saveList(name, values) {
   return getLists_();
 }
 function cancelTransaction(id, reason) {
-  const me = need_('Admin');
+  const me = needPerm_('cancel');
   const t = readAll_('Transactions').find(function (x) { return x.TxnID === id; });
   if (!t) throw new Error('المعاملة غير موجودة');
   if (t.Status === 'RETURNED') throw new Error('لا يمكن إلغاء معاملة مكتملة');
@@ -970,7 +1085,7 @@ function cancelTransaction(id, reason) {
   return true;
 }
 function regeneratePdf(id) {
-  need_('Admin');
+  needPerm_('cancel');
   const t = readAll_('Transactions').find(function (x) { return x.TxnID === id; });
   const stage = stageOf_(t);
   const file = makePdf_(id, stage);

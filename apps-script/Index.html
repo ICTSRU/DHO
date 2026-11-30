@@ -19,13 +19,14 @@
 
 <nav class="tabs no-print" id="tabs">
   <button data-v="dash" class="on"><i data-lucide="layout-dashboard"></i>لوحة المتابعة</button>
-  <button data-v="new" data-min="Editor"><i data-lucide="package-plus"></i>تسليم جهاز</button>
-  <button data-v="ret" data-min="Editor"><i data-lucide="package-check"></i>إرجاع جهاز</button>
+  <button data-v="new" data-perm="handover"><i data-lucide="package-plus"></i>تسليم جهاز</button>
+  <button data-v="ret" data-perm="return"><i data-lucide="package-check"></i>إرجاع جهاز</button>
   <button data-v="reg"><i data-lucide="list"></i>سجل المعاملات</button>
   <button data-v="sigs"><i data-lucide="pen-tool"></i>إدارة التواقيع</button>
   <button data-v="rep"><i data-lucide="bar-chart-3"></i>التقارير</button>
   <button data-v="mysig"><i data-lucide="signature"></i>توقيعي</button>
-  <button data-v="adm" data-min="Admin"><i data-lucide="settings"></i>الإدارة</button>
+  <button data-v="usr" data-perm="users"><i data-lucide="users"></i>المستخدمون والصلاحيات <span class="chip st-PENDING_HANDOVER hidden" id="reqBadge"></span></button>
+  <button data-v="adm" data-perm="settings"><i data-lucide="settings"></i>الإعدادات</button>
 </nav>
 
 <main>
@@ -51,7 +52,7 @@
           <div class="f"><label>الإدارة / الجهة <span class="rq">*</span></label><select name="r_dept" id="deptSel" required><option value="">— اختر الإدارة / الجهة —</option></select></div>
           <div class="f"><label>المسمى الوظيفي</label><input name="r_jobTitle"></div>
           <div class="f"><label>رقم مركز التكلفة — Cost Center No.</label><input name="costCenter" class="en"></div>
-          <div class="f"><label>رقم طلب الصرف الورقي (إن وجد)</label><input name="requisitionNo" class="en" placeholder="00733"></div>
+          <div class="f"><label>رقم طلب الصرف <small class="hint">(تلقائي مسلسل)</small></label><input id="reqNoPreview" class="en" readonly style="background:var(--pl);font-weight:700;color:var(--p)" title="يُولَّد تلقائياً عند الحفظ"></div>
         </div>
         <div class="hint" style="margin-top:8px">يطابق النموذج الرسمي <b class="en">Materials Issue Requisition · FORM#MSR-LG-WH-10-11</b>.</div>
       </div>
@@ -76,7 +77,8 @@
           <div class="f"><label>تاريخ التسليم <span class="rq">*</span></label><input name="handoverDate" type="date" required></div>
           <div class="f"><label>نوع العهدة</label><select name="handoverType"><option>دائمة</option><option>مؤقتة</option></select></div>
           <div class="f"><label>تاريخ الإرجاع المتوقع</label><input name="expectedReturnDate" type="date"></div>
-          <div class="f"><label>الغرض من التسليم</label><input name="purpose" placeholder="موظف جديد / استبدال / فعالية / عمل عن بُعد…"></div>
+          <div class="f"><label>الغرض من التسليم</label><select name="purposeSel" id="purposeSel"><option value="">— اختر —</option><option>موظف جديد</option><option>استبدال</option><option>فعالية</option><option>عمل عن بُعد</option><option value="__other">أخرى</option></select>
+            <input name="purposeOther" id="purposeOther" class="hidden" style="margin-top:6px" placeholder="اكتب الغرض…"></div>
         </div>
         <div class="grid" style="margin-top:12px">
           <div class="f"><label>اسم المُسلِّم (تقنية المعلومات) <span class="rq">*</span></label><input name="d_name" list="dlUsers" required></div>
@@ -107,6 +109,11 @@
     <div class="card ret"><h3><span class="n">1</span>اختيار المعاملة (العهدة النشطة)</h3>
       <div class="grid"><div class="f"><label>بحث برقم المعاملة / الاسم / الرقم التسلسلي</label><input id="retSearch" placeholder="ابحث…"></div>
         <div class="f"><label>المعاملة</label><select id="retTxn"></select></div></div>
+      <div class="row" style="margin-top:10px">
+        <button type="button" class="btn ghost sm" id="retAllBtn"><i data-lucide="list"></i>استعراض الكل</button>
+        <label class="row hidden" id="retAllOpt" style="gap:6px;font-size:13px"><input type="checkbox" id="retAllStatuses" style="width:auto"> تضمين جميع الحالات (المُعادة والمعلّقة)</label>
+      </div>
+      <div id="retAll" class="tw hidden" style="margin-top:10px"></div>
       <div id="retInfo" style="margin-top:12px"></div>
     </div>
     <form id="fRet" class="hidden" autocomplete="off">
@@ -203,23 +210,40 @@
     </div>
   </section>
 
-  <!-- ========== Admin ========== -->
-  <section id="v-adm" class="hidden">
-    <div class="card"><h3><i data-lucide="users"></i>المستخدمون والصلاحيات</h3>
+  <!-- ========== Users & permissions control panel ========== -->
+  <section id="v-usr" class="hidden">
+    <div class="kpis" id="uKpis"></div>
+    <div class="card" id="uReqCard"><h3><i data-lucide="inbox"></i>طلبات الوصول المعلّقة</h3><div class="tw" id="uReqs"></div></div>
+    <div class="card"><h3><i data-lucide="user-cog"></i><span id="uFormTitle">إضافة مستخدم</span></h3>
       <div class="grid">
-        <div class="f"><label>البريد الجامعي</label><input id="uEmail" class="en" placeholder="name@sr.edu.sa"></div>
+        <div class="f"><label>البريد الجامعي <span class="rq">*</span></label><input id="uEmail" class="en" placeholder="name@sr.edu.sa"></div>
         <div class="f"><label>الاسم</label><input id="uName"></div>
-        <div class="f"><label>الصلاحية</label><select id="uRole"><option value="Editor">Editor — تسليم وإرجاع</option><option value="Viewer">Viewer — مشاهدة وتقارير</option><option value="Admin">Admin — إدارة كاملة</option></select></div>
-        <div class="f" style="display:flex;align-items:flex-end"><button class="btn" id="uSave"><i data-lucide="user-plus"></i>حفظ المستخدم</button></div>
+        <div class="f"><label>الإدارة / القسم</label><input id="uDept" list="dlDept"></div>
+        <div class="f"><label>الدور</label><select id="uRole"></select></div>
       </div>
+      <div style="margin-top:12px"><label style="font-size:12.5px;font-weight:600">الصلاحيات <small class="hint" id="uPermHint"></small></label>
+        <div class="grid" id="uPerms" style="margin-top:6px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"></div></div>
+      <div class="row" style="margin-top:12px"><label class="row" style="gap:6px;font-size:13px"><input type="checkbox" id="uActive" checked style="width:auto"> الحساب نشط</label><span class="spacer"></span>
+        <button class="btn ghost" id="uCancel">تفريغ</button><button class="btn" id="uSave"><i data-lucide="save"></i>حفظ المستخدم</button></div>
+    </div>
+    <div class="card"><h3><i data-lucide="users"></i>المستخدمون</h3>
+      <div class="grid"><div class="f"><label>بحث</label><input id="uSearch" placeholder="الاسم أو البريد"></div>
+        <div class="f"><label>الدور</label><select id="uRoleF"><option value="">الكل</option></select></div>
+        <div class="f"><label>الحالة</label><select id="uActF"><option value="">الكل</option><option value="1">نشط</option><option value="0">معطّل</option></select></div></div>
       <div class="tw" id="uTable" style="margin-top:12px"></div>
     </div>
+    <div class="card"><h3><i data-lucide="grid-3x3"></i>مصفوفة الأدوار والصلاحيات</h3><div class="tw" id="uMatrix"></div></div>
+  </section>
+
+  <!-- ========== Settings ========== -->
+  <section id="v-adm" class="hidden">
     <div class="two">
       <div class="card"><h3><i data-lucide="sliders-horizontal"></i>إعدادات المنصة</h3>
         <div class="grid">
           <div class="f"><label>عرض التوقيع في المحضر</label><select id="sSig"><option value="image">صورة التوقيع</option><option value="stamp">ختم «موقّع إلكترونياً» فقط</option></select></div>
           <div class="f"><label>نمط الوصول</label><select id="sAccess"><option value="LIST">المستخدمون المضافون فقط</option><option value="DOMAIN">كل حسابات الجامعة (مشاهدة)</option></select></div>
           <div class="f"><label>إرسال PDF عند الاكتمال</label><select id="sNotify"><option value="yes">نعم</option><option value="no">لا</option></select></div>
+          <div class="f"><label>بداية تسلسل رقم طلب الصرف</label><input id="sReqStart" type="number" min="1" class="en"></div>
         </div>
         <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="btn" id="sSave"><i data-lucide="save"></i>حفظ الإعدادات</button></div>
       </div>
