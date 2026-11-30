@@ -384,14 +384,65 @@ function csv(name, rows, cols) {
 }
 
 /* ===================== My signature ===================== */
+let upImg = null, upData = '';
+function mySigMode() { return ($('input[name=mySigMode]:checked') || {}).value || 'draw'; }
+/** Uploaded image -> transparent, trimmed PNG (max 900×300) suitable for documents. */
+function processSigImage() {
+  if (!upImg) return;
+  const maxW = 1400, sc = Math.min(1, maxW / upImg.naturalWidth);
+  const w = Math.round(upImg.naturalWidth * sc), h = Math.round(upImg.naturalHeight * sc);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d'); x.drawImage(upImg, 0, 0, w, h);
+  const id = x.getImageData(0, 0, w, h), d = id.data;
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  const rmBg = $('#mySigBg').checked;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    if (rmBg) {
+      if (lum > 225) d[i + 3] = 0;
+      else if (lum > 160) d[i + 3] = Math.round(d[i + 3] * (225 - lum) / 65);
+    }
+    if (d[i + 3] > 20) { const p = i / 4, px = p % w, py = (p / w) | 0; if (px < minX) minX = px; if (px > maxX) maxX = px; if (py < minY) minY = py; if (py > maxY) maxY = py; }
+  }
+  if (maxX < 0) { upData = ''; $('#mySigPrevWrap').classList.add('hidden'); return toast('لم يُعثر على توقيع واضح في الصورة', 'err'); }
+  x.putImageData(id, 0, 0);
+  const pad = 8; minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad); maxX = Math.min(w - 1, maxX + pad); maxY = Math.min(h - 1, maxY + pad);
+  const cw = maxX - minX + 1, ch = maxY - minY + 1, s2 = Math.min(1, 900 / cw, 300 / ch);
+  const o = document.createElement('canvas'); o.width = Math.round(cw * s2); o.height = Math.round(ch * s2);
+  o.getContext('2d').drawImage(c, minX, minY, cw, ch, 0, 0, o.width, o.height);
+  upData = o.toDataURL('image/png');
+  $('#mySigPrev').src = upData; $('#mySigPrevWrap').classList.remove('hidden'); $('#mySigDrop').classList.add('hidden');
+}
+function loadSigFile(f) {
+  if (!f) return;
+  if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return toast('الملف يجب أن يكون صورة PNG أو JPG', 'err');
+  if (f.size > 5 * 1024 * 1024) return toast('حجم الصورة يتجاوز 5MB', 'err');
+  const r = new FileReader();
+  r.onload = () => { const im = new Image(); im.onload = () => { upImg = im; processSigImage(); }; im.onerror = () => toast('تعذر قراءة الصورة', 'err'); im.src = r.result; };
+  r.readAsDataURL(f);
+}
+function resetUpload() { upImg = null; upData = ''; $('#mySigFile').value = ''; $('#mySigPrevWrap').classList.add('hidden'); $('#mySigDrop').classList.remove('hidden'); }
 function buildMySig() {
   myPad = SigPad($('#mySigCanvas'));
   renderMySig();
   $('#mySigClear').onclick = () => myPad.clear();
+  $$('input[name=mySigMode]').forEach(r => r.onchange = () => {
+    const up = mySigMode() === 'upload';
+    $('#mySigDraw').classList.toggle('hidden', up); $('#mySigUpload').classList.toggle('hidden', !up); if (!up) myPad.resize();
+  });
+  $('#mySigFile').onchange = e => loadSigFile(e.target.files[0]);
+  const drop = $('#mySigDrop');
+  ['dragover', 'dragenter'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.style.borderColor = 'var(--p)'; }));
+  ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.style.borderColor = ''; }));
+  drop.addEventListener('drop', e => loadSigFile(e.dataTransfer.files[0]));
+  $('#mySigBg').onchange = processSigImage;
+  $('#mySigReset').onclick = resetUpload;
   $('#mySigSave').onclick = async () => {
-    if (myPad.isEmpty()) return toast('ارسم توقيعك أولاً', 'err');
+    const up = mySigMode() === 'upload';
+    const data = up ? upData : (myPad.isEmpty() ? '' : myPad.toDataURL());
+    if (!data) return toast(up ? 'اختر صورة التوقيع أولاً' : 'ارسم توقيعك أولاً', 'err');
     busy(true, 'جارٍ حفظ التوقيع…');
-    try { S.saved = await api('saveMySignature', myPad.toDataURL()); myPad.clear(); renderMySig(); [sgReq, sgApp, sgDel, sgRec, sgRet, sgRcv].forEach(b => b && b.refresh()); toast('تم حفظ توقيعك', 'ok'); } catch (e) { toast(e.message, 'err'); }
+    try { S.saved = await api('saveMySignature', data); myPad.clear(); resetUpload(); renderMySig(); [sgReq, sgApp, sgDel, sgRec, sgRet, sgRcv].forEach(b => b && b.refresh()); toast('تم حفظ توقيعك', 'ok'); } catch (e) { toast(e.message, 'err'); }
     busy(false);
   };
 }

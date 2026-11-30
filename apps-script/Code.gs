@@ -895,6 +895,7 @@ function saveMySignature(dataUrl) {
   const email = currentEmail_();
   if (!email || !isDomain_(email)) throw new Error('غير مصرح');
   if (!/^data:image\/png;base64,/.test(dataUrl || '')) throw new Error('التوقيع غير صالح');
+  if (dataUrl.length > 2800000) throw new Error('حجم صورة التوقيع كبير — استخدم صورة أصغر');
   const file = savedFolder_().createFile(blobFromDataUrl_(dataUrl).setName(email + '.png'));
   const r = readAll_('SavedSignatures').find(function (x) { return lc_(x.Email) === email; });
   if (r) {
