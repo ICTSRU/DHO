@@ -74,14 +74,54 @@ function renderDash() {
   const out = S.devices.filter(d => active.some(t => t.TxnID === d.TxnID)).length;
   const pend = S.sigs.filter(s => s.Status === 'PENDING');
   const over = T.filter(isOverdue);
-  $('#dashKpis').innerHTML = kpi(T.length, 'إجمالي المعاملات', '') + kpi(active.length, 'عُهد نشطة', 'b') + kpi(out, 'أجهزة لدى المستخدمين', 'b') +
-    kpi(pend.length, 'تواقيع معلّقة', 'w') + kpi(over.length, 'عُهد متأخرة', 'e') + kpi(T.filter(t => t.Status === 'RETURNED').length, 'عُهد مُعادة', 'o');
+  const outDevs = S.devices.filter(d => active.some(t => t.TxnID === d.TxnID));
+  const retd = T.filter(t => t.Status === 'RETURNED');
+  $('#dashKpis').innerHTML = kpi(T.length, 'إجمالي المعاملات', '', { rows: T, file: 'all' }) + kpi(active.length, 'عُهد نشطة', 'b', { rows: active, file: 'active' }) + kpi(out, 'أجهزة لدى المستخدمين', 'b', { kind: 'dev', rows: outDevs, file: 'devices-out' }) +
+    kpi(pend.length, 'تواقيع معلّقة', 'w', { kind: 'sig', rows: pend, file: 'pending-signatures' }) + kpi(over.length, 'عُهد متأخرة', 'e', { rows: over, file: 'overdue' }) + kpi(retd.length, 'عُهد مُعادة', 'o', { rows: retd, file: 'returned' });
   $('#dashPending').innerHTML = pend.length ? tbl(['المعاملة', 'المرحلة', 'الدور', 'الموقّع', 'منذ'], pend.slice(0, 10).map(s => ({ id: s.TxnID, c: [s.TxnID, STAGE_AR[s.Stage], ROLE_AR[s.Role], esc(s.SignerName), dt16(s.RequestedAt)] }))) : '<div class="empty">لا توجد تواقيع معلّقة ✔</div>';
   $('#dashOverdue').innerHTML = over.length ? tbl(['المعاملة', 'المستلم', 'الإدارة', 'موعد الإرجاع'], over.map(t => ({ id: t.TxnID, c: [t.TxnID, esc(t.RecipientName), esc(t.RecipientDept), '<span class="chip over">' + d10(t.ExpectedReturnDate) + '</span>'] }))) : '<div class="empty">لا توجد عُهد متأخرة ✔</div>';
   $('#dashRecent').innerHTML = T.length ? txnTable(T.slice(0, 8)) : '<div class="empty">لا توجد معاملات بعد — ابدأ من «تسليم جهاز».</div>';
   bindRowClicks('#v-dash');
 }
-function kpi(v, l, c) { return '<div class="kpi ' + c + '"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>'; }
+/* KPI cards — pass a drill-down {kind:'txn'|'dev'|'sig', rows, title} to make the number clickable. */
+const DRILL = {};
+let drillSeq = 0;
+function kpi(v, l, c, d) {
+  let attr = '';
+  if (d && d.rows) { const k = 'd' + (++drillSeq); DRILL[k] = Object.assign({ title: l }, d); attr = ' data-drill="' + k + '" tabindex="0" role="button" title="اضغط لعرض البيانات"'; }
+  return '<div class="kpi ' + c + (attr ? ' click' : '') + '"' + attr + '><div class="v">' + v + '</div><div class="l">' + l + (attr ? ' <span class="kpi-go">عرض ←</span>' : '') + '</div></div>';
+}
+document.addEventListener('click', e => { const k = e.target.closest('[data-drill]'); if (k) openDrill(k.dataset.drill); });
+document.addEventListener('keydown', e => { const k = e.target.closest && e.target.closest('[data-drill]'); if (k && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDrill(k.dataset.drill); } });
+function txnOf(id) { return S.txns.find(x => x.TxnID === id) || {}; }
+function openDrill(key) {
+  const d = DRILL[key]; if (!d) return;
+  const R = d.rows;
+  let html, cols, csvRows;
+  if (d.kind === 'dev') {
+    html = R.length ? tbl(['المعاملة', 'الصنف', 'الرقم التسلسلي', 'رقم الأصل', 'الكمية', 'المستلم', 'الإدارة', 'عند التسليم', 'عند الإرجاع'], R.map(x => { const t = txnOf(x.TxnID); return { id: x.TxnID, c: ['<b class="en">' + esc(x.TxnID) + '</b>', esc([x.ItemCode, x.DeviceType, x.Brand, x.Model].filter(Boolean).join(' · ')), '<span class="en">' + esc(x.SerialNumber) + '</span>', '<span class="en">' + esc(x.AssetTag) + '</span>', esc((x.QtyIssued || 1) + ' ' + (x.Unit || '')), esc(t.RecipientName) + (t.RecipientExtension ? '<br><small class="en">☎ ' + esc(t.RecipientExtension) + '</small>' : ''), esc(t.RecipientDept), esc(x.ConditionOut), esc(x.ReturnCondition || '—')] }; })) : '';
+    cols = ['TxnID', 'ItemCode', 'DeviceType', 'Brand', 'Model', 'SerialNumber', 'AssetTag', 'QtyIssued', 'Unit', 'ConditionOut', 'ReturnCondition', 'RecipientExtension', 'RecipientName', 'RecipientDept'];
+    csvRows = R.map(x => { const t = txnOf(x.TxnID); return Object.assign({}, x, { RecipientExtension: t.RecipientExtension, RecipientName: t.RecipientName, RecipientDept: t.RecipientDept }); });
+  } else if (d.kind === 'sig') {
+    html = R.length ? tbl(['المعاملة', 'المرحلة', 'الدور', 'الموقّع', 'البريد', 'الحالة', 'الطريقة', 'طُلب', 'وُقّع'], R.map(s => ({ id: s.TxnID, c: ['<b class="en">' + esc(s.TxnID) + '</b>', STAGE_AR[s.Stage], ROLE_AR[s.Role], esc(s.SignerName), '<span class="en">' + esc(s.SignerEmail) + '</span>', s.Status === 'SIGNED' ? '<span class="chip st-RETURNED">موقّع</span>' : '<span class="chip st-PENDING_HANDOVER">معلّق</span>', METHOD_AR[s.Method] || '—', dt16(s.RequestedAt), dt16(s.SignedAt)] }))) : '';
+    cols = ['TxnID', 'Stage', 'Role', 'SignerName', 'SignerEmail', 'Status', 'Method', 'RequestedAt', 'SignedAt']; csvRows = R;
+  } else {
+    html = R.length ? (d.days ? tbl(['رقم المعاملة', 'المستلم', 'الإدارة', 'تاريخ التسليم', 'تاريخ الإرجاع', 'مدة العهدة (يوم)'], R.map(t => ({ id: t.TxnID, c: ['<b class="en">' + esc(t.TxnID) + '</b>', esc(t.RecipientName), esc(t.RecipientDept), d10(t.HandoverDate), d10(t.ReturnDate), '<b>' + Math.round((new Date(d10(t.ReturnDate)) - new Date(d10(t.HandoverDate))) / 864e5) + '</b>'] }))) : txnTable(R)) : '';
+    cols = ['TxnID', 'RequisitionNo', 'Status', 'RecipientExtension', 'RecipientName', 'RecipientEmployeeID', 'RecipientEmail', 'RecipientDept', 'HandoverDate', 'ExpectedReturnDate', 'ReturnDate', 'DevicesCount', 'DevicesSummary', 'DeliveredByName']; csvRows = R;
+  }
+  $('#mTitle').textContent = d.title + ' — ' + R.length;
+  $('#mActions').innerHTML = (R.length && can('export') ? '<button class="btn ghost sm" id="dCsv"><i data-lucide="download"></i>تصدير CSV</button><button class="btn ghost sm" id="dPrint"><i data-lucide="printer"></i>طباعة</button>' : '') + '<button class="btn sm" id="mClose">✕</button>';
+  $('#mBody').innerHTML = '<div class="hint" style="margin-bottom:8px">' + (d.note ? esc(d.note) + ' · ' : '') + 'اضغط أي سطر لفتح المعاملة كاملة.</div><div class="tw" id="dTable">' + (html || '<div class="empty">لا توجد بيانات</div>') + '</div>';
+  $('#modal').classList.remove('hidden'); icons();
+  $('#mClose').onclick = closeModal;
+  if ($('#dCsv')) $('#dCsv').onclick = () => csv('drill-' + (d.file || 'list'), csvRows, cols);
+  if ($('#dPrint')) $('#dPrint').onclick = () => {
+    const w = window.open('', '_blank');
+    w.document.write('<html dir="rtl"><head><meta charset="utf-8"><title>' + esc(d.title) + '</title><style>body{font-family:Cairo,Tahoma,Arial;padding:16px;color:#241436}h2{color:#501e8c}table{width:100%;border-collapse:collapse;font-size:12px}th{background:#f0ebf8;text-align:right}th,td{border:1px solid #ddd3ec;padding:5px}</style></head><body><h2>' + esc(d.title) + ' — ' + R.length + '</h2><div style="color:#6b5a80;font-size:12px">' + today() + ' · ' + esc(S.name) + '</div>' + $('#dTable').innerHTML + '</body></html>');
+    w.document.close(); w.focus(); w.print();
+  };
+  bindRowClicks('#mBody');
+}
 function tbl(head, rows) {
   return '<table class="t"><thead><tr>' + head.map(h => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>' +
     rows.map(r => '<tr class="click" data-id="' + esc(r.id) + '">' + r.c.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
@@ -417,8 +457,10 @@ function renderSigs() {
   const all = S.sigs.filter(s => s.Status !== 'VOID');
   const signed = all.filter(s => s.Status === 'SIGNED');
   const by = m => signed.filter(s => s.Method === m).length;
-  $('#sigKpis').innerHTML = kpi(all.filter(s => s.Status === 'PENDING').length, 'تواقيع معلّقة', 'w') + kpi(signed.length, 'تواقيع مكتملة', 'o') +
-    kpi(by('IN_PERSON'), 'حضوري', '') + kpi(by('REMOTE'), 'عن بُعد (رابط)', 'b') + kpi(by('SAVED'), 'توقيع محفوظ', '');
+  const byR = m => signed.filter(s => s.Method === m);
+  const pendS = all.filter(s => s.Status === 'PENDING');
+  $('#sigKpis').innerHTML = kpi(pendS.length, 'تواقيع معلّقة', 'w', { kind: 'sig', rows: pendS, file: 'sig-pending' }) + kpi(signed.length, 'تواقيع مكتملة', 'o', { kind: 'sig', rows: signed, file: 'sig-signed' }) +
+    kpi(by('IN_PERSON'), 'حضوري', '', { kind: 'sig', rows: byR('IN_PERSON'), file: 'sig-inperson' }) + kpi(by('REMOTE'), 'عن بُعد (رابط)', 'b', { kind: 'sig', rows: byR('REMOTE'), file: 'sig-remote' }) + kpi(by('SAVED'), 'توقيع محفوظ', '', { kind: 'sig', rows: byR('SAVED'), file: 'sig-saved' });
   const L = all.filter(s => (!st || s.Status === st) && (!sg || s.Stage === sg) && (!q || [s.TxnID, s.SignerName, s.SignerEmail].join(' ').toLowerCase().includes(q)))
     .sort((a, b) => String(b.SignedAt || b.RequestedAt).localeCompare(String(a.SignedAt || a.RequestedAt)));
   $('#sigTable').innerHTML = L.length ? tbl(['المعاملة', 'المرحلة', 'الدور', 'الموقّع', 'البريد', 'الحالة', 'الطريقة', 'طُلب', 'وُقّع'], L.map(s => ({
@@ -464,8 +506,10 @@ function renderReports() {
         [['الاسم', p.RecipientName], ['الرقم الداخلي', p.RecipientExtension || '—'], ['الرقم الوظيفي', p.RecipientEmployeeID || '—'], ['الإدارة', p.RecipientDept], ['البريد', p.RecipientEmail || '—'],
          ['عُهد نشطة', act.length + ' معاملة · ' + out.length + ' صنف'], ['إجمالي المعاملات', T.length]].map(([k, v]) => '<div><div class="hint">' + k + '</div><b>' + esc(v) + '</b></div>').join('') + '</div></div>';
     })() +
-    '<div class="kpis">' + kpi(T.length, 'معاملات الفترة', '') + kpi(D.length, 'أصناف مسلّمة', '') + kpi(D.reduce((a, d) => a + Number(d.QtyIssued || 1), 0), 'إجمالي الكميات المصروفة', '') + kpi(out.length, 'أجهزة لا تزال لدى المستخدمين', 'b') +
-    kpi(ret.length, 'عُهد مُعادة', 'o') + kpi(over.length, 'عُهد متأخرة', 'e') + kpi(avgDays, 'متوسط أيام العهدة', '') + kpi(damaged.length, 'أجهزة أُعيدت تالفة/مفقودة/صيانة', 'e') + '</div>' +
+    '<div class="kpis">' + kpi(T.length, 'معاملات الفترة', '', { rows: T, note: range, file: 'period' }) + kpi(D.length, 'أصناف مسلّمة', '', { kind: 'dev', rows: D, note: range, file: 'items' }) +
+    kpi(D.reduce((a, d) => a + Number(d.QtyIssued || 1), 0), 'إجمالي الكميات المصروفة', '', { kind: 'dev', rows: D, note: range, file: 'quantities' }) + kpi(out.length, 'أجهزة لا تزال لدى المستخدمين', 'b', { kind: 'dev', rows: out, note: range, file: 'devices-out' }) +
+    kpi(ret.length, 'عُهد مُعادة', 'o', { rows: ret, note: range, file: 'returned' }) + kpi(over.length, 'عُهد متأخرة', 'e', { rows: over, note: range, file: 'overdue' }) +
+    kpi(avgDays, 'متوسط أيام العهدة', '', { rows: ret, days: true, note: 'مدة كل عهدة مُعادة — ' + range, file: 'custody-days' }) + kpi(damaged.length, 'أجهزة أُعيدت تالفة/مفقودة/صيانة', 'e', { kind: 'dev', rows: damaged, note: range, file: 'damaged' }) + '</div>' +
     '<div class="two"><div class="card"><h3>حسب نوع الجهاز</h3>' + bars(count(D, d => d.DeviceType)) + '</div>' +
     '<div class="card"><h3>حسب الإدارة / الجهة</h3>' + bars(count(T, t => t.RecipientDept)) + '</div></div>' +
     '<div class="two"><div class="card"><h3>أكثر الأصناف صرفاً (رمز الصنف)</h3>' + bars((() => { const o = {}; D.forEach(d => { const k = d.ItemCode ? d.ItemCode + ' — ' + d.DeviceType : d.DeviceType; o[k] = (o[k] || 0) + Number(d.QtyIssued || 1); }); return o; })(), 10) + '</div></div>' +
@@ -585,8 +629,10 @@ function renderUsersPanel() {
     resetUserForm();
   }
   const U = UP.users, pend = UP.requests.filter(r => r.Status === 'PENDING');
-  $('#uKpis').innerHTML = kpi(U.length, 'إجمالي المستخدمين', '') + kpi(U.filter(u => u.Active).length, 'نشطون', 'o') + kpi(U.filter(u => u.Role === 'Admin').length, 'مسؤولون', '') +
-    kpi(U.filter(u => u.Role === 'Editor').length, 'محررون', 'b') + kpi(U.filter(u => u.Role === 'Viewer').length, 'مشاهدون', '') + kpi(pend.length, 'طلبات وصول معلّقة', 'w');
+  const uk = (v, l, c, role, act) => '<div class="kpi ' + c + ' click" data-uf="' + (role || '') + '|' + (act === undefined ? '' : act) + '" tabindex="0" title="اضغط لعرض المستخدمين"><div class="v">' + v + '</div><div class="l">' + l + ' <span class="kpi-go">عرض ←</span></div></div>';
+  $('#uKpis').innerHTML = uk(U.length, 'إجمالي المستخدمين', '') + uk(U.filter(u => u.Active).length, 'نشطون', 'o', '', '1') + uk(U.filter(u => u.Role === 'Admin').length, 'مسؤولون', '', 'Admin') +
+    uk(U.filter(u => u.Role === 'Editor').length, 'محررون', 'b', 'Editor') + uk(U.filter(u => u.Role === 'Viewer').length, 'مشاهدون', '', 'Viewer') + kpi(pend.length, 'طلبات وصول معلّقة', 'w');
+  $$('[data-uf]').forEach(k => k.onclick = () => { const [r, a] = k.dataset.uf.split('|'); $('#uRoleF').value = r; $('#uActF').value = a; $('#uSearch').value = ''; renderUserTable(); $('#uTable').scrollIntoView({ behavior: 'smooth' }); });
   $('#uReqs').innerHTML = pend.length ? '<table class="t"><thead><tr><th>البريد</th><th>ملاحظة</th><th>التاريخ</th><th>الدور الممنوح</th><th></th></tr></thead><tbody>' + pend.map(r => '<tr><td class="en">' + esc(r.Email) + '</td><td>' + esc(r.Note) + '</td><td>' + dt16(r.Timestamp) + '</td><td><select data-rr="' + esc(r.Email) + '">' + ['Viewer', 'Editor', 'Admin'].map(x => '<option value="' + x + '">' + esc(UP.roleLabels[x]) + '</option>').join('') + '</select></td><td class="row"><button class="btn sm" data-ok="' + esc(r.Email) + '">اعتماد</button><button class="btn red sm" data-no="' + esc(r.Email) + '">رفض</button></td></tr>').join('') + '</tbody></table>' : '<div class="empty">لا توجد طلبات معلّقة ✔</div>';
   $$('[data-ok]').forEach(b => b.onclick = () => decide(b.dataset.ok, true, $('[data-rr="' + b.dataset.ok + '"]').value));
   $$('[data-no]').forEach(b => b.onclick = () => { if (confirm('رفض طلب ' + b.dataset.no + '؟')) decide(b.dataset.no, false); });

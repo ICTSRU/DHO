@@ -77,6 +77,12 @@ table.t tr.click{cursor:pointer}table.t tr.click:hover td{background:#faf8fd}
 .kpi{background:#fff;border:1px solid var(--bd);border-radius:6px;padding:14px;border-top:4px solid var(--p)}
 .kpi .v{font-size:26px;font-weight:800;color:var(--p)}
 .kpi .l{font-size:12.5px;color:var(--mut);font-weight:600}
+.kpi.click{cursor:pointer;transition:transform .12s,box-shadow .12s}
+.kpi.click:hover,.kpi.click:focus{transform:translateY(-2px);box-shadow:0 6px 16px rgba(80,30,140,.14);outline:none}
+.kpi.click:hover .v{text-decoration:underline}
+.kpi .kpi-go{display:inline-block;font-size:11px;color:var(--b);opacity:0;transition:opacity .12s}
+.kpi.click:hover .kpi-go,.kpi.click:focus .kpi-go{opacity:1}
+@media print{.kpi .kpi-go{display:none}}
 .kpi.b{border-top-color:var(--b)}.kpi.b .v{color:var(--b)}
 .kpi.w{border-top-color:var(--warn)}.kpi.w .v{color:var(--warn)}
 .kpi.e{border-top-color:var(--err)}.kpi.e .v{color:var(--err)}
