@@ -473,8 +473,82 @@ function deptGroups_() {
   return groups;
 }
 
-/* ---------- Extension lookup (الرقم الداخلي) ---------- */
-function contactsIndex_() {
+/* ---------- Extension lookup (الرقم الداخلي) — source: Google Contacts ---------- */
+/* Primary: Google Workspace directory (domain profiles) + the owner's own contacts (Connections) via the People API.
+   "Other contacts" are intentionally excluded. Fallback: the SRU Contact Directory backend sheet.
+   Overrides sheet of the Contact Directory (NameAr / Extension / Hidden…) is applied on top of both. */
+const GC_MASK = 'names,emailAddresses,phoneNumbers,organizations,photos,externalIds';
+
+function splitPhones_(arr) {
+  let ext = '', mob = '';
+  (arr || []).forEach(function (ph) {
+    const v = String(ph.value || ph.canonicalForm || '');
+    const m = v.match(/(?:ext\.?|x|تحويلة|#)\s*(\d{3,6})/i);
+    const d = v.replace(/\D/g, '');
+    if (m) { ext = ext || m[1]; const rest = v.slice(0, m.index).replace(/\D/g, ''); if (rest.length >= 9) mob = mob || v.slice(0, m.index).trim(); return; }
+    if (d.length >= 3 && d.length <= 5) ext = ext || d;
+    else if (d.length >= 9) mob = mob || v.trim();
+  });
+  return { ext: ext, mobile: mob };
+}
+
+function personRec_(p, source) {
+  const emails = (p.emailAddresses || []).map(function (e) { return lc_(e.value); }).filter(isDomain_);
+  if (!emails.length) return null;
+  const names = (p.names || []).map(function (n) { return n.displayName || ''; }).filter(String);
+  const ar = names.find(function (n) { return /[\u0600-\u06FF]/.test(n); });
+  const en = names.find(function (n) { return !/[\u0600-\u06FF]/.test(n); });
+  const ph = splitPhones_(p.phoneNumbers);
+  const org = (p.organizations || [])[0] || {};
+  const ext = ((p.externalIds || []).find(function (x) { return /organization|employee|id/i.test(x.type || ''); }) || (p.externalIds || [])[0] || {}).value || '';
+  const photo = ((p.photos || []).find(function (x) { return !x.default; }) || {}).url || '';
+  return {
+    email: emails[0], name: ar || en || '', nameEn: en || '', ext: ph.ext, mobile: ph.mobile,
+    dept: org.department || '', title: org.title || '', empId: String(ext || ''), photo: photo, source: source
+  };
+}
+
+function googleContacts_(force) {
+  const cache = CacheService.getScriptCache();
+  if (!force) {
+    const n = Number(cache.get('gc_n') || 0);
+    if (n) {
+      let s = '';
+      for (let i = 0; i < n; i++) { const c = cache.get('gc_' + i); if (c === null) { s = ''; break; } s += c; }
+      if (s) { try { return JSON.parse(s); } catch (e) { } }
+    }
+  }
+  const map = {};
+  const add = function (p, src) {
+    const r = personRec_(p, src);
+    if (!r) return;
+    const cur = map[r.email];
+    if (!cur) { map[r.email] = r; return; }
+    Object.keys(r).forEach(function (k) { if (!cur[k] && r[k]) cur[k] = r[k]; });
+    if (cur.source.indexOf(src) < 0) cur.source += ', ' + src;
+  };
+  let tok = null;
+  do {
+    const res = People.People.listDirectoryPeople({ readMask: GC_MASK, sources: ['DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE'], pageSize: 1000, pageToken: tok || undefined });
+    (res.people || []).forEach(function (p) { add(p, 'directory'); });
+    tok = res.nextPageToken;
+  } while (tok);
+  tok = null;
+  do {
+    const res = People.People.Connections.list('people/me', { personFields: GC_MASK, pageSize: 1000, pageToken: tok || undefined });
+    (res.connections || []).forEach(function (p) { add(p, 'contacts'); });
+    tok = res.nextPageToken;
+  } while (tok);
+  const list = Object.keys(map).map(function (k) { return map[k]; });
+  try {
+    const s = JSON.stringify(list), size = 90000, n = Math.ceil(s.length / size), obj = { gc_n: String(n) };
+    for (let i = 0; i < n; i++) obj['gc_' + i] = s.slice(i * size, (i + 1) * size);
+    cache.putAll(obj, 1800);
+  } catch (e) { }
+  return list;
+}
+
+function contactsSheet_() {
   const book = SpreadsheetApp.openById(CONFIG.CONTACTS_SHEET_ID);
   const rows = function (name) {
     const sh = book.getSheetByName(name);
@@ -483,18 +557,44 @@ function contactsIndex_() {
     const h = v.shift().map(function (x) { return String(x).split('(')[0].trim().toLowerCase(); });
     return v.map(function (r) { const o = {}; h.forEach(function (k, i) { o[k] = String(r[i] || '').trim(); }); return o; });
   };
-  const ov = {};
-  rows('Overrides').forEach(function (o) { if (o.email) ov[lc_(o.email)] = o; });
-  return rows('Directory').map(function (d) {
-    const e = lc_(d.email), o = ov[e] || {};
-    if (/^(true|yes|1|نعم)$/i.test(o.hidden || '')) return null;
-    const name = o.namear || (d.name && d.name.indexOf('@') < 0 ? d.name : '');
-    return {
-      email: e, name: name, nameEn: d.name && d.name.indexOf('@') < 0 ? d.name : '', ext: (o.extension || d.extension || '').replace(/\D/g, ''),
-      mobile: o.mobile || d.mobile || '', dept: o.department || d.department || '', title: o.title || d.title || '', photo: d.photo || ''
-    };
-  }).filter(function (x) { return x && x.email; });
+  return {
+    overrides: rows('Overrides'),
+    directory: rows('Directory').map(function (d) {
+      return {
+        email: lc_(d.email), name: d.name && d.name.indexOf('@') < 0 ? d.name : '', ext: String(d.extension || '').replace(/\D/g, ''),
+        mobile: d.mobile || '', dept: d.department || '', title: d.title || '', photo: d.photo || '', source: 'sheet'
+      };
+    })
+  };
 }
+
+function contactsIndex_(force) {
+  let list = null, source = 'Google Contacts', sheet = null;
+  try { list = googleContacts_(force); } catch (err) { console.warn('People API', err); }
+  try { sheet = contactsSheet_(); } catch (err) { console.warn('Contacts sheet', err); }
+  if (!list || !list.length) { list = sheet ? sheet.directory : []; source = 'Contact Directory sheet'; }
+  const ov = {};
+  ((sheet && sheet.overrides) || []).forEach(function (o) { if (o.email) ov[lc_(o.email)] = o; });
+  list = list.map(function (c) {
+    const o = ov[c.email];
+    if (!o) return c;
+    if (/^(true|yes|1|نعم)$/i.test(o.hidden || '')) return null;
+    return Object.assign({}, c, {
+      name: o.namear || c.name, ext: String(o.extension || c.ext || '').replace(/\D/g, ''), mobile: o.mobile || c.mobile,
+      dept: o.department || c.dept, title: o.title || c.title
+    });
+  }).filter(function (c) { return c && c.email; });
+  return { list: list, source: source };
+}
+
+/** Run once from the editor after deploying (grants the Contacts / Directory scopes), or from Settings to refresh. */
+function refreshContacts() {
+  if (currentEmail_()) needPerm_('settings');
+  const idx = contactsIndex_(true);
+  const withExt = idx.list.filter(function (c) { return c.ext; }).length;
+  return { count: idx.list.length, withExt: withExt, source: idx.source, at: nowIso_() };
+}
+function authorizeContacts() { console.log(JSON.stringify(refreshContacts())); }
 
 /** Finds people by internal extension (or e-mail) and enriches them with data from previous handovers. */
 function lookupContact(q) {
@@ -506,21 +606,21 @@ function lookupContact(q) {
   const cache = CacheService.getScriptCache();
   const hit = cache.get(key);
   if (hit) return JSON.parse(hit);
-  let list = [];
-  try { list = contactsIndex_(); } catch (err) { return { matches: [], error: 'تعذر قراءة دليل الاتصال: ' + err.message }; }
+  let list = [], source = '';
+  try { const idx = contactsIndex_(false); list = idx.list; source = idx.source; } catch (err) { return { matches: [], error: 'تعذر قراءة دليل الاتصال: ' + err.message }; }
   const matches = list.filter(function (c) { return ext ? c.ext === ext : c.email === email; }).slice(0, 8);
   const past = readAll_('Transactions');
   matches.forEach(function (m) {
     const t = past.filter(function (x) { return lc_(x.RecipientEmail) === m.email; }).pop();
     if (t) {
-      m.empId = t.RecipientEmployeeID || ''; m.jobTitle = t.RecipientJobTitle || '';
+      m.empId = m.empId || t.RecipientEmployeeID || ''; m.jobTitle = t.RecipientJobTitle || '';
       if (!m.mobile) m.mobile = t.RecipientMobile || '';
       m.lastDept = t.RecipientDept || '';
       if (!m.name) m.name = t.RecipientName || '';
     }
     m.official = departmentsFlat_().indexOf(m.lastDept || m.dept) > -1 ? (m.lastDept || m.dept) : '';
   });
-  const out = { matches: matches };
+  const out = { matches: matches, source: source };
   try { cache.put(key, JSON.stringify(out), 600); } catch (e) { }
   return out;
 }
