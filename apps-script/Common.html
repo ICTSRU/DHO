@@ -22,6 +22,7 @@ function busy(on, msg) {
 }
 const STATUS_AR = { PENDING_HANDOVER: 'بانتظار توقيع التسليم', ISSUED: 'مُسلَّم — عهدة نشطة', PENDING_RETURN: 'بانتظار توقيع الإرجاع', RETURNED: 'مُعاد', CANCELLED: 'ملغاة' };
 const ROLE_AR = { REQUESTER: 'مقدم الطلب — Requester', APPROVER: 'المراجع / الاعتماد — Authorized Approval', DELIVERER: 'المُسلِّم — Issued By', RECIPIENT: 'المستلم — Received By', RETURNER: 'المُعيد (المستلم)', RECEIVER: 'المُستلِم عند الإرجاع (تقنية المعلومات)' };
+function roleAr(r) { if (ROLE_AR[r]) return ROLE_AR[r]; const m = String(r || '').match(/^APPROVER_(\d+)$/); return m ? 'المراجع / الاعتماد (' + m[1] + ') — Authorized Approval' : String(r || ''); }
 const METHOD_AR = { IN_PERSON: 'حضوري', SAVED: 'محفوظ', REMOTE: 'عن بُعد' };
 const STAGE_AR = { HANDOVER: 'التسليم', RETURN: 'الإرجاع' };
 function d10(x) { return x ? String(x).slice(0, 10) : ''; }

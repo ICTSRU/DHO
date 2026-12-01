@@ -144,7 +144,7 @@ const HEAD = {
     'AccessoriesComplete', 'ReturnNotes', 'ReturnStartedBy', 'ReturnCompletedAt', 'ReturnPdfUrl', 'FolderId', 'FolderUrl',
     'JsonFileId', 'CancelledReason', 'UpdatedAt', 'AppVersion',
     'RequisitionNo', 'CostCenter', 'RequesterName', 'RequesterEmail', 'RequesterEmpID', 'RequesterIsRecipient',
-    'ApprovalRequired', 'ApproverName', 'ApproverTitle', 'ApproverEmail', 'DeliveredByEmpID', 'FormRef', 'RecipientExtension'],
+    'ApprovalRequired', 'ApproverName', 'ApproverTitle', 'ApproverEmail', 'DeliveredByEmpID', 'FormRef', 'RecipientExtension', 'ApproversJson'],
   Devices: ['TxnID', 'LineNo', 'DeviceType', 'Brand', 'Model', 'SerialNumber', 'AssetTag', 'Accessories', 'ConditionOut',
     'ReturnCondition', 'ReturnNotes', 'ItemCode', 'Unit', 'QtyRequested', 'QtyIssued', 'Remarks'],
   Signatures: ['SigID', 'TxnID', 'Stage', 'Role', 'SignerName', 'SignerEmail', 'Status', 'Method', 'RequestedAt',
@@ -166,6 +166,21 @@ const ROLE_AR = {
   RETURNER: 'المُعيد (المستلم)',
   RECEIVER: 'المُستلِم عند الإرجاع (تقنية المعلومات)'
 };
+/** Role label incl. additional approvers (APPROVER_2, APPROVER_3…). */
+function roleAr_(r) {
+  if (ROLE_AR[r]) return ROLE_AR[r];
+  const m = String(r || '').match(/^APPROVER_(\d+)$/);
+  return m ? 'المراجع / الاعتماد (' + m[1] + ') — Authorized Approval' : String(r || '');
+}
+function approverRole_(i) { return i === 0 ? 'APPROVER' : 'APPROVER_' + (i + 1); }
+/** Mandatory reviewers/approvers list (Settings.APPROVERS JSON, falls back to APPROVER_NAME/TITLE/EMAIL). */
+function approversList_() {
+  let list = [];
+  try { list = JSON.parse(setting_('APPROVERS') || '[]'); } catch (e) { list = []; }
+  list = (list || []).map(function (a) { return { name: String(a.name || '').trim(), title: String(a.title || '').trim(), email: lc_(a.email) }; }).filter(function (a) { return a.name; });
+  if (!list.length) list = [{ name: setting_('APPROVER_NAME') || 'محمد المهدي', title: setting_('APPROVER_TITLE') || 'مدير التشغيل', email: lc_(setting_('APPROVER_EMAIL') || CONFIG.OWNER) }];
+  return list;
+}
 const METHOD_AR = { IN_PERSON: 'توقيع حضوري', SAVED: 'توقيع محفوظ', REMOTE: 'توقيع عن بُعد (رابط آمن)' };
 const STATUS_AR = {
   PENDING_HANDOVER: 'بانتظار توقيع التسليم', ISSUED: 'مُسلَّم — عهدة نشطة',
@@ -274,7 +289,8 @@ function setup() {
     ['APPROVAL_MANDATORY', 'yes', 'yes = المراجعة والاعتماد إلزامية في كل معاملة تسليم بالمراجع المحدد أدناه'],
     ['APPROVER_NAME', 'محمد المهدي', 'اسم المراجع / المعتمِد الإلزامي'],
     ['APPROVER_TITLE', 'مدير التشغيل', 'منصب المراجع / المعتمِد'],
-    ['APPROVER_EMAIL', 'm.elmahdy@sr.edu.sa', 'البريد الجامعي للمراجع / المعتمِد']
+    ['APPROVER_EMAIL', 'm.elmahdy@sr.edu.sa', 'البريد الجامعي للمراجع / المعتمِد'],
+    ['APPROVERS', '', 'قائمة المراجعين / المعتمدين الإلزاميين (JSON: name, title, email) — تُدار من صفحة الإعدادات']
   ];
   const have = readAll_('Settings').map(function (r) { return r.Key; });
   defaults.forEach(function (d) { if (have.indexOf(d[0]) < 0) append_('Settings', { Key: d[0], Value: d[1], Description: d[2] }); });
@@ -560,7 +576,7 @@ function d10_(s) { return String(s || '').slice(0, 10); }
 function getBootstrap() {
   const me = needPerm_(['view', 'own']);
   return {
-    me: me, perms: me.perms, permLabels: PERMS, nextReqNo: nextReqNo_(), lists: getLists_(), settings: settingsObj_(), saved: savedSigDataUrl_(me.email),
+    me: me, perms: me.perms, permLabels: PERMS, approvers: approversList_(), nextReqNo: nextReqNo_(), lists: getLists_(), settings: settingsObj_(), saved: savedSigDataUrl_(me.email),
     users: readAll_('Users').filter(isActive_).map(function (u) { return { email: lc_(u.Email), name: u.Name, role: u.Role }; }),
     deptGroups: deptGroups_(), url: ScriptApp.getService().getUrl(), version: APP_VERSION,
     sheetUrl: ss_().getUrl(), folderUrl: DriveApp.getFolderById(CONFIG.TXN_FOLDER_ID).getUrl()
@@ -790,7 +806,8 @@ function saveHandover(p) {
   const reqSame = rq.sameAsRecipient !== false;
   const mandatory = (setting_('APPROVAL_MANDATORY') || 'yes') === 'yes';
   const needApp = mandatory || p.approvalRequired !== false;
-  if (mandatory) ap = { name: setting_('APPROVER_NAME') || 'محمد المهدي', title: setting_('APPROVER_TITLE') || 'مدير التشغيل', email: setting_('APPROVER_EMAIL') || CONFIG.OWNER };
+  const approvers = mandatory ? approversList_() : (needApp ? [{ name: ap.name, title: ap.title, email: lc_(ap.email) }] : []);
+  if (approvers.length) ap = approvers[0];
   if (!reqSame && !rq.name) throw new Error('اسم مقدم الطلب مطلوب');
   if (needApp && !ap.name) throw new Error('اسم المعتمِد (Authorized Approval) مطلوب');
   if (!r.name) throw new Error('اسم المستلم مطلوب');
@@ -808,7 +825,7 @@ function saveHandover(p) {
     if (qi > qr) throw new Error('الكمية المصروفة أكبر من المطلوبة في السطر ' + (i + 1));
   });
   if (!reqSame) checkSig_(sg.REQUESTER, rq.email, ROLE_AR.REQUESTER, me);
-  if (needApp) checkSig_(sg.APPROVER, ap.email, ROLE_AR.APPROVER, me);
+  approvers.forEach(function (a, i) { checkSig_(sg[approverRole_(i)], a.email, roleAr_(approverRole_(i)) + ' (' + a.name + ')', me); });
   checkSig_(sg.DELIVERER, dl.email, ROLE_AR.DELIVERER, me);
   checkSig_(sg.RECIPIENT, r.email, ROLE_AR.RECIPIENT, me);
   checkDuplicates_(devs);
@@ -839,12 +856,13 @@ function saveHandover(p) {
       RequesterName: reqSame ? r.name : rq.name, RequesterEmail: lc_(reqSame ? r.email : rq.email),
       RequesterEmpID: reqSame ? r.empId : rq.empId, RequesterIsRecipient: reqSame ? 'TRUE' : 'FALSE',
       ApprovalRequired: needApp ? 'TRUE' : 'FALSE', ApproverName: needApp ? ap.name : '', ApproverTitle: needApp ? ap.title : '',
-      ApproverEmail: needApp ? lc_(ap.email) : '', DeliveredByEmpID: dl.empId, FormRef: FORM_REF
+      ApproverEmail: needApp ? lc_(ap.email) : '', DeliveredByEmpID: dl.empId, FormRef: FORM_REF,
+      ApproversJson: JSON.stringify(approvers)
     });
     devRows.forEach(function (d) { append_('Devices', d); });
     const signers = [];
     if (!reqSame) signers.push({ role: 'REQUESTER', name: rq.name, email: rq.email, sig: sg.REQUESTER });
-    if (needApp) signers.push({ role: 'APPROVER', name: ap.name, email: ap.email, sig: sg.APPROVER });
+    approvers.forEach(function (a, i) { signers.push({ role: approverRole_(i), name: a.name, email: a.email, sig: sg[approverRole_(i)] }); });
     signers.push({ role: 'DELIVERER', name: dl.name, email: dl.email, sig: sg.DELIVERER });
     signers.push({ role: 'RECIPIENT', name: r.name, email: r.email, sig: sg.RECIPIENT });
     addSigners_(id, 'HANDOVER', signers, folder, me);
@@ -942,7 +960,7 @@ function signInPerson(id, stage, role, val) {
   const s = findSig_(id, stage, role);
   if (!s) throw new Error('لا يوجد طلب توقيع');
   if (s.Status === 'SIGNED') throw new Error('تم التوقيع مسبقاً');
-  checkSig_(val, s.SignerEmail, ROLE_AR[role], me);
+  checkSig_(val, s.SignerEmail, roleAr_(role), me);
   if (val.method === 'saved') applySignature_(s, DriveApp.getFileById(savedSigFileId_(me.email)).getBlob(), 'SAVED', me.email);
   else applySignature_(s, blobFromDataUrl_(val.dataUrl), 'IN_PERSON', me.email);
   return afterSign_(id);
@@ -981,7 +999,7 @@ function sendSignRequest_(rec, t) {
   const url = ScriptApp.getService().getUrl() + '?sign=' + encodeURIComponent(rec.Token);
   const what = rec.Stage === 'HANDOVER' ? 'محضر تسليم عهدة أجهزة' : 'محضر إرجاع عهدة أجهزة';
   const body = '<p>السلام عليكم ' + esc_(rec.SignerName) + '،</p>' +
-    '<p>مطلوب توقيعكم الإلكتروني بصفتكم <b>' + esc_(ROLE_AR[rec.Role]) + '</b> على ' + what + ' رقم <b>' + esc_(rec.TxnID) + '</b>.</p>' +
+    '<p>مطلوب توقيعكم الإلكتروني بصفتكم <b>' + esc_(roleAr_(rec.Role)) + '</b> على ' + what + ' رقم <b>' + esc_(rec.TxnID) + '</b>.</p>' +
     (t ? '<p>المستلم: ' + esc_(t.RecipientName) + ' — ' + esc_(t.RecipientDept) + '<br>الأجهزة: ' + esc_(t.DevicesSummary) + '</p>' : '') +
     '<p style="margin:22px 0"><a href="' + url + '" style="background:#501e8c;color:#fff;padding:11px 22px;border-radius:4px;text-decoration:none;font-weight:bold">مراجعة المحضر والتوقيع</a></p>' +
     '<p style="color:#6b5a80;font-size:12px">لا يمكن فتح الرابط إلا بعد الدخول بحسابكم الجامعي ' + esc_(rec.SignerEmail) + '.</p>' +
@@ -1001,7 +1019,7 @@ function getSignRequest(token) {
   if (lc_(s.SignerEmail) !== email) return { state: 'mismatch', expected: maskEmail_(s.SignerEmail) };
   const f = getTxnFull_(s.TxnID, true);
   return {
-    state: 'ok', sig: { TxnID: s.TxnID, Stage: s.Stage, Role: s.Role, RoleAr: ROLE_AR[s.Role], SignerName: s.SignerName, SignerEmail: s.SignerEmail },
+    state: 'ok', sig: { TxnID: s.TxnID, Stage: s.Stage, Role: s.Role, RoleAr: roleAr_(s.Role), SignerName: s.SignerName, SignerEmail: s.SignerEmail },
     html: docHtml_(f, s.Stage, false), saved: savedSigDataUrl_(email)
   };
 }
@@ -1053,10 +1071,14 @@ function afterSign_(id) {
   return { TxnID: id, RequisitionNo: nt.RequisitionNo, Status: nt.Status, FolderUrl: nt.FolderUrl, HandoverPdfUrl: nt.HandoverPdfUrl, ReturnPdfUrl: nt.ReturnPdfUrl };
 }
 
+function apprOf_(t) {
+  try { const a = JSON.parse(t.ApproversJson || '[]'); if (a.length) return a; } catch (e) { }
+  return t.ApproverName ? [{ name: t.ApproverName, title: t.ApproverTitle, email: t.ApproverEmail }] : [];
+}
 function notifyComplete_(id, stage, file) {
   if ((setting_('NOTIFY_ON_COMPLETE') || 'yes') !== 'yes') return;
   const t = readAll_('Transactions').find(function (x) { return x.TxnID === id; });
-  const to = stage === 'HANDOVER' ? [t.RecipientEmail, t.DeliveredByEmail, t.RequesterEmail, t.ApproverEmail] : [t.ReturnedByEmail || t.RecipientEmail, t.ReceivedBackByEmail];
+  const to = stage === 'HANDOVER' ? [t.RecipientEmail, t.DeliveredByEmail, t.RequesterEmail, t.ApproverEmail].concat(apprOf_(t).map(function (a) { return a.email; })) : [t.ReturnedByEmail || t.RecipientEmail, t.ReceivedBackByEmail];
   const list = to.map(lc_).filter(function (e, i, a) { return e && isDomain_(e) && a.indexOf(e) === i; });
   if (!list.length) return;
   const what = stage === 'HANDOVER' ? 'محضر تسليم العهدة' : 'محضر إرجاع العهدة وإخلائها';
@@ -1155,11 +1177,11 @@ function docHtml_(f, stage, forPdf) {
   const idOf = function (role) { return { DELIVERER: t.DeliveredByEmpID, RECIPIENT: t.RecipientEmployeeID, RETURNER: t.RecipientEmployeeID, REQUESTER: t.RequesterEmpID }[role] || ''; };
   const sigBox = function (role) {
     const s = S(role);
-    if (!s) return '<td class="sg"><div class="sr">' + ROLE_AR[role] + '</div><div class="pend">—</div></td>';
+    if (!s) return '<td class="sg"><div class="sr">' + roleAr_(role) + '</div><div class="pend">—</div></td>';
     let mark;
     if (s.Status === 'SIGNED') mark = (f.display === 'image' && s.dataUrl) ? '<img class="si" src="' + s.dataUrl + '">' : '<div class="stamp">✔ موقَّع إلكترونياً</div>';
     else mark = '<div class="pend">بانتظار التوقيع</div>';
-    return '<td class="sg"><div class="sr">' + ROLE_AR[role] + '</div>' + mark +
+    return '<td class="sg"><div class="sr">' + roleAr_(role) + '</div>' + mark +
       '<div class="sn">' + esc_(s.SignerName) + (idOf(role) ? ' — <span class="en">ID: ' + esc_(idOf(role)) + '</span>' : '') + '</div><div class="sm">' + esc_(s.SignerEmail || '') + '</div>' +
       (s.SignedAt ? '<div class="sm">' + fmtDT_(s.SignedAt) + ' · ' + (METHOD_AR[s.Method] || '') + '</div>' : '') +
       (s.Hash ? '<div class="hash">SHA-256: ' + s.Hash.slice(0, 24) + '…</div>' : '') + '</td>';
@@ -1205,14 +1227,23 @@ function docHtml_(f, stage, forPdf) {
     '<h2>ثانياً: بيانات التسليم</h2>' + kv([
       ['تاريخ التسليم', d10_(t.HandoverDate), 'نوع العهدة', t.HandoverType],
       ['الإرجاع المتوقع', d10_(t.ExpectedReturnDate) || '—', 'الغرض', t.Purpose],
-      ['المُسلِّم — Issued By', t.DeliveredByName + (t.DeliveredByEmpID ? ' (' + t.DeliveredByEmpID + ')' : ''), 'المعتمِد — Approval', t.ApprovalRequired === 'FALSE' ? 'غير مطلوب' : [t.ApproverName, t.ApproverTitle].filter(Boolean).join(' — ')],
+      ['المُسلِّم — Issued By', t.DeliveredByName + (t.DeliveredByEmpID ? ' (' + t.DeliveredByEmpID + ')' : ''), 'المعتمِد — Approval', t.ApprovalRequired === 'FALSE' ? 'غير مطلوب' : apprOf_(t).map(function (a) { return [a.name, a.title].filter(Boolean).join(' — '); }).join(' · ')],
       ['ملاحظات', t.HandoverNotes, '', '']]) +
     '<h2>ثالثاً: الأصناف / الأجهزة المصروفة</h2><table class="dv"><tr><th>S.No</th><th>رمز الصنف<br>Item Code</th><th>الوصف<br>Description</th><th>الرقم التسلسلي</th><th>رقم الأصل</th><th>الوحدة<br>Unit</th><th>المطلوب<br>Qty Req</th><th>المصروف<br>Qty Issued</th><th>الحالة</th><th>ملاحظات<br>Remarks</th>' + (ret ? '<th>عند الإرجاع</th>' : '') + '</tr>' + devRows + '</table>' +
     '<div class="sm" style="margin-top:3px">*** رمز الصنف والوصف وفق الملف الرئيسي للنظام (System Master File) إن وجد.</div>' +
     '<div class="ack"><b>إقرار المستلم:</b> أقرّ أنا الموقّع أدناه باستلام الأجهزة الموضحة أعلاه بالحالة المدونة، وأتعهد بالمحافظة عليها واستخدامها للأغراض الرسمية فقط، وعدم التصرف فيها أو نقلها للغير، وإبلاغ تقنية المعلومات فوراً عن أي عطل أو فقدان، وإعادتها عند انتهاء الغرض أو عند طلبها أو عند انتهاء العلاقة الوظيفية.</div>' +
     '<h2>توقيعات الطلب والاعتماد والتسليم</h2><table class="sgs">' +
-    (S('REQUESTER') || S('APPROVER') ? '<tr>' + (S('REQUESTER') ? sigBox('REQUESTER') : '<td class="sg"><div class="sr">' + ROLE_AR.REQUESTER + '</div><div class="pend" style="color:#6b5a80">المستلم نفسه</div></td>') +
-      (S('APPROVER') ? sigBox('APPROVER') : '<td class="sg"><div class="sr">' + ROLE_AR.APPROVER + '</div><div class="pend" style="color:#6b5a80">غير مطلوب</div></td>') + '</tr>' : '') +
+    (function () {
+      const apr = f.sigs.filter(function (s) { return /^APPROVER(_\d+)?$/.test(s.Role); }).map(function (s) { return s.Role; })
+        .sort(function (a, b) { return (Number((a.split('_')[1]) || 1)) - (Number((b.split('_')[1]) || 1)); });
+      if (!S('REQUESTER') && !apr.length) return '';
+      const cells = [S('REQUESTER') ? sigBox('REQUESTER') : '<td class="sg"><div class="sr">' + ROLE_AR.REQUESTER + '</div><div class="pend" style="color:#6b5a80">المستلم نفسه</div></td>']
+        .concat(apr.length ? apr.map(function (r) { return sigBox(r); }) : ['<td class="sg"><div class="sr">' + ROLE_AR.APPROVER + '</div><div class="pend" style="color:#6b5a80">غير مطلوب</div></td>']);
+      if (cells.length % 2) cells.push('<td class="sg" style="border:0"></td>');
+      let out = '';
+      for (let i = 0; i < cells.length; i += 2) out += '<tr>' + cells[i] + cells[i + 1] + '</tr>';
+      return out;
+    })() +
     '<tr>' + sigBox('DELIVERER') + sigBox('RECIPIENT') + '</tr></table>' +
     (ret ? '<h2 class="r">رابعاً: بيانات الإرجاع</h2>' + kv([
       ['تاريخ الإرجاع', d10_(t.ReturnDate), 'اكتمال الملحقات', t.AccessoriesComplete],

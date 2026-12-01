@@ -72,6 +72,7 @@
           <div class="f"><label>الرقم الوظيفي</label><input name="rq_empId" class="en"></div>
           <div class="f"><label>البريد الجامعي</label><input name="rq_email" type="email" class="en"></div>
         </div>
+        <div class="tw hidden" id="appList" style="margin-top:10px"></div>
         <div class="grid" id="appFields" style="margin-top:10px">
           <div class="f"><label>اسم المراجع / المعتمِد <span class="rq">*</span></label><input name="ap_name"></div>
           <div class="f"><label>المنصب</label><input name="ap_title" placeholder="مدير الإدارة / المدير التنفيذي…"></div>
@@ -255,9 +256,12 @@
         <div style="margin-top:12px;border-top:1px solid var(--bd);padding-top:12px"><b style="font-size:13px">المراجع / المعتمِد الإلزامي</b>
           <div class="grid" style="margin-top:8px">
             <div class="f"><label>المراجعة إلزامية</label><select id="sAppMand"><option value="yes">نعم — في كل معاملة</option><option value="no">لا — اختيارية</option></select></div>
-            <div class="f"><label>الاسم</label><input id="sAppName"></div>
-            <div class="f"><label>المنصب</label><input id="sAppTitle"></div>
-            <div class="f"><label>البريد الجامعي</label><input id="sAppEmail" class="en" type="email"></div>
+          </div>
+          <div class="hint" style="margin-top:8px">يوقّع كل مراجع / معتمِد في القائمة على كل محضر تسليم (بالترتيب المعروض).</div>
+          <div class="tw" style="margin-top:6px"><table class="t devtbl"><thead><tr><th>#</th><th>الاسم *</th><th>المنصب</th><th>البريد الجامعي</th><th></th></tr></thead><tbody id="sAppList"></tbody></table></div>
+          <div class="row" style="margin-top:8px"><button type="button" class="btn ghost sm" id="sAppAdd"><i data-lucide="user-plus"></i>إضافة مراجع / معتمِد آخر</button></div>
+          <div>
+
           </div></div>
         <div class="row" style="margin-top:12px;border-top:1px solid var(--bd);padding-top:12px"><b style="font-size:13px">دليل الاتصال: Google Contacts</b><span class="hint" id="gcInfo">يُحدَّث تلقائياً كل 30 دقيقة</span><span class="spacer"></span><button class="btn ghost sm" id="gcRefresh"><i data-lucide="refresh-cw"></i>تحديث جهات الاتصال الآن</button></div>
         <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="btn" id="sSave"><i data-lucide="save"></i>حفظ الإعدادات</button></div>
