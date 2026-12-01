@@ -21,9 +21,9 @@
   <button data-v="dash" class="on"><i data-lucide="layout-dashboard"></i>لوحة المتابعة</button>
   <button data-v="new" data-perm="handover"><i data-lucide="package-plus"></i>تسليم جهاز</button>
   <button data-v="ret" data-perm="return"><i data-lucide="package-check"></i>إرجاع جهاز</button>
-  <button data-v="reg"><i data-lucide="list"></i>سجل المعاملات</button>
-  <button data-v="sigs"><i data-lucide="pen-tool"></i>إدارة التواقيع</button>
-  <button data-v="rep"><i data-lucide="bar-chart-3"></i>التقارير</button>
+  <button data-v="reg"><i data-lucide="list"></i><span id="regTabLbl">سجل المعاملات</span></button>
+  <button data-v="sigs" data-perm="view"><i data-lucide="pen-tool"></i>إدارة التواقيع</button>
+  <button data-v="rep" data-perm="view"><i data-lucide="bar-chart-3"></i>التقارير</button>
   <button data-v="mysig"><i data-lucide="signature"></i>توقيعي</button>
   <button data-v="usr" data-perm="users"><i data-lucide="users"></i>المستخدمون والصلاحيات <span class="chip st-PENDING_HANDOVER hidden" id="reqBadge"></span></button>
   <button data-v="adm" data-perm="settings"><i data-lucide="settings"></i>الإعدادات</button>
@@ -32,6 +32,8 @@
 <main>
   <!-- ========== Dashboard ========== -->
   <section id="v-dash">
+    <div class="card hidden" id="memberHint" style="border-right:4px solid var(--b)"><h3><i data-lucide="user-round"></i>مرحباً بك في منصة استلام وتسليم الأجهزة</h3>
+      <div class="hint" style="font-size:13px;line-height:1.9">تعرض لك هذه الصفحة <b>عُهدك ومعاملاتك فقط</b>: الأجهزة المسلّمة إليك، والتواقيع المطلوبة منك (اضغط المعاملة ثم «وقّع الآن»)، ومحاضر PDF. ومن تبويب <b>«توقيعي»</b> يمكنك رسم توقيعك أو رفع صورته وحفظه.</div></div>
     <div class="kpis" id="dashKpis"></div>
     <div class="two">
       <div class="card"><h3><i data-lucide="clock"></i>تواقيع معلّقة</h3><div class="tw" id="dashPending"></div></div>
@@ -245,7 +247,8 @@
       <div class="card"><h3><i data-lucide="sliders-horizontal"></i>إعدادات المنصة</h3>
         <div class="grid">
           <div class="f"><label>عرض التوقيع في المحضر</label><select id="sSig"><option value="image">صورة التوقيع</option><option value="stamp">ختم «موقّع إلكترونياً» فقط</option></select></div>
-          <div class="f"><label>نمط الوصول</label><select id="sAccess"><option value="LIST">المستخدمون المضافون فقط</option><option value="DOMAIN">كل حسابات الجامعة (مشاهدة)</option></select></div>
+          <div class="f"><label>نمط الوصول</label><select id="sAccess"><option value="DOMAIN">كل منسوبي الجامعة @sr.edu.sa</option><option value="LIST">المستخدمون المضافون فقط</option></select></div>
+          <div class="f"><label>الدور الافتراضي لمنسوبي الجامعة</label><select id="sDefRole"><option value="Member">منسوب — عُهده وتواقيعه فقط</option><option value="Viewer">مشاهد — استعراض جميع المعاملات والتقارير</option></select></div>
           <div class="f"><label>إرسال PDF عند الاكتمال</label><select id="sNotify"><option value="yes">نعم</option><option value="no">لا</option></select></div>
           <div class="f"><label>بداية تسلسل رقم طلب الصرف</label><input id="sReqStart" type="number" min="1" class="en"></div>
         </div>

@@ -265,7 +265,8 @@ function setup() {
   // settings
   const defaults = [
     ['SIG_DISPLAY', 'image', 'image = عرض صورة التوقيع في المحضر · stamp = ختم "موقّع إلكترونياً" فقط'],
-    ['ACCESS_MODE', 'LIST', 'LIST = المستخدمون المضافون فقط · DOMAIN = كل حسابات sr.edu.sa (بصلاحية مشاهدة)'],
+    ['ACCESS_MODE', 'DOMAIN', 'DOMAIN = كل منسوبي الجامعة @sr.edu.sa بالدور الافتراضي أدناه · LIST = المستخدمون المضافون فقط'],
+    ['DOMAIN_DEFAULT_ROLE', 'Member', 'الدور الافتراضي لمنسوبي الجامعة غير المضافين: Member = عُهدي وتواقيعي فقط · Viewer = استعراض الكل'],
     ['NOTIFY_ON_COMPLETE', 'yes', 'إرسال نسخة PDF من المحضر للمستلم والمُسلِّم عند اكتمال التواقيع'],
     ['TXN_PREFIX', 'DH', 'بادئة رقم المعاملة (DH-2026-0001)'],
     ['REQ_SEQ_START', '1', 'أول رقم في تسلسل طلب الصرف — اضبطه ليكمل تسلسل الدفاتر الورقية'],
@@ -277,6 +278,14 @@ function setup() {
   ];
   const have = readAll_('Settings').map(function (r) { return r.Key; });
   defaults.forEach(function (d) { if (have.indexOf(d[0]) < 0) append_('Settings', { Key: d[0], Value: d[1], Description: d[2] }); });
+  // one-time migration (2026-12-01): open the platform to every @sr.edu.sa account
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('MIG_DOMAIN_ACCESS')) {
+    const am = readAll_('Settings').find(function (r) { return r.Key === 'ACCESS_MODE'; });
+    if (am) update_('Settings', am._row, { Value: 'DOMAIN', Description: defaults[1][2] });
+    props.setProperty('MIG_DOMAIN_ACCESS', nowIso_());
+    _settings = null;
+  }
   savedFolder_();
   return 'Setup complete · v' + APP_VERSION;
 }
@@ -375,21 +384,29 @@ const PERMS = {
   export: 'تصدير CSV وطباعة التقارير',
   cancel: 'إلغاء المعاملات وإعادة توليد PDF',
   users: 'إدارة المستخدمين والصلاحيات وطلبات الوصول',
-  settings: 'إعدادات المنصة والقوائم وسجل الدخول'
+  settings: 'إعدادات المنصة والقوائم وسجل الدخول',
+  own: 'استعراض عُهده ومعاملاته فقط والتوقيع على ما يخصه'
 };
 const ROLE_PERMS = {
   Admin: Object.keys(PERMS),
   Editor: ['view', 'handover', 'return', 'sign', 'export'],
-  Viewer: ['view', 'export']
+  Viewer: ['view', 'export'],
+  Member: ['own']
 };
-const ROLE_LABELS = { Admin: 'مسؤول (Admin)', Editor: 'محرر (Editor)', Viewer: 'مشاهد (Viewer)', Custom: 'مخصص (Custom)' };
+ROLE_PERMS.Admin = ROLE_PERMS.Admin.filter(function (p) { return p !== 'own'; });
+const ROLE_LABELS = { Admin: 'مسؤول (Admin)', Editor: 'محرر (Editor)', Viewer: 'مشاهد (Viewer)', Member: 'منسوب (Member) — عُهدي فقط', Custom: 'مخصص (Custom)' };
+function domainRole_() {
+  if (setting_('ACCESS_MODE') !== 'DOMAIN') return '';
+  const r = setting_('DOMAIN_DEFAULT_ROLE') || 'Member';
+  return ROLE_PERMS[r] ? r : 'Member';
+}
 
 function userRec_(email) { return readAll_('Users').find(function (x) { return lc_(x.Email) === email; }); }
 function permsOf_(email) {
   if (email === CONFIG.OWNER) return ROLE_PERMS.Admin.slice();
   const u = userRec_(email);
   if (u && !isActive_(u)) return [];
-  const role = u ? (u.Role || 'Viewer') : (setting_('ACCESS_MODE') === 'DOMAIN' ? 'Viewer' : '');
+  const role = u ? (u.Role || 'Viewer') : domainRole_();
   if (!role) return [];
   if (role === 'Custom') {
     return String(u.Permissions || '').split(',').map(function (x) { return x.trim(); }).filter(function (x) { return PERMS[x]; });
@@ -409,7 +426,7 @@ function roleOf_(email) {
   if (email === CONFIG.OWNER) return 'Admin';
   const u = readAll_('Users').find(function (x) { return lc_(x.Email) === email; });
   if (u) return isActive_(u) && permsOf_(email).length ? (u.Role || 'Viewer') : null;
-  return setting_('ACCESS_MODE') === 'DOMAIN' ? 'Viewer' : null;
+  return domainRole_() || null;
 }
 
 function nameOf_(email) {
@@ -541,7 +558,7 @@ function d10_(s) { return String(s || '').slice(0, 10); }
 
 /* ============================ Bootstrap & reads ============================ */
 function getBootstrap() {
-  const me = needPerm_('view');
+  const me = needPerm_(['view', 'own']);
   return {
     me: me, perms: me.perms, permLabels: PERMS, nextReqNo: nextReqNo_(), lists: getLists_(), settings: settingsObj_(), saved: savedSigDataUrl_(me.email),
     users: readAll_('Users').filter(isActive_).map(function (u) { return { email: lc_(u.Email), name: u.Name, role: u.Role }; }),
@@ -711,12 +728,23 @@ function lookupContact(q) {
   return out;
 }
 
+/** Transactions a user is a party to (recipient, returner, requester, approver, deliverer, or any signer). */
+function involves_(t, email, sigs) {
+  return [t.RecipientEmail, t.ReturnedByEmail, t.RequesterEmail, t.ApproverEmail, t.DeliveredByEmail, t.ReceivedBackByEmail].map(lc_).indexOf(email) > -1 ||
+    sigs.some(function (s) { return s.TxnID === t.TxnID && lc_(s.SignerEmail) === email; });
+}
 function listTransactions() {
-  needPerm_('view');
+  const me = needPerm_(['view', 'own']);
+  const allSigs = readAll_('Signatures');
+  let txns = readAll_('Transactions');
+  if (me.perms.indexOf('view') < 0) txns = txns.filter(function (t) { return involves_(t, me.email, allSigs); });
+  const ids = {};
+  txns.forEach(function (t) { ids[t.TxnID] = true; });
   return {
-    txns: readAll_('Transactions').map(strip_),
-    devices: readAll_('Devices').map(strip_),
-    sigs: readAll_('Signatures').map(function (s) {
+    scope: me.perms.indexOf('view') > -1 ? 'all' : 'own',
+    txns: txns.map(strip_),
+    devices: readAll_('Devices').filter(function (d) { return ids[d.TxnID]; }).map(strip_),
+    sigs: allSigs.filter(function (s) { return ids[s.TxnID]; }).map(function (s) {
       return {
         TxnID: s.TxnID, Stage: s.Stage, Role: s.Role, SignerName: s.SignerName, SignerEmail: s.SignerEmail,
         Status: s.Status, Method: s.Method, RequestedAt: s.RequestedAt, SignedAt: s.SignedAt
@@ -743,8 +771,9 @@ function getTxnFull_(id, withImages) {
 function stageOf_(t) { return (t.Status === 'PENDING_RETURN' || t.Status === 'RETURNED' || t.ReturnDate) ? 'RETURN' : 'HANDOVER'; }
 
 function getDocHtml(id) {
-  const me = needPerm_('view');
+  const me = needPerm_(['view', 'own']);
   const f = getTxnFull_(id, true);
+  if (me.perms.indexOf('view') < 0 && !involves_(f.txn, me.email, f.sigs)) throw new Error('لا تملك صلاحية عرض هذه المعاملة');
   return {
     html: docHtml_(f, stageOf_(f.txn), false), txn: strip_(f.txn), devices: f.devices.map(strip_),
     sigs: f.sigs.map(function (s) { const c = strip_(s); delete c.dataUrl; return c; }), role: me.role
@@ -916,6 +945,24 @@ function signInPerson(id, stage, role, val) {
   checkSig_(val, s.SignerEmail, ROLE_AR[role], me);
   if (val.method === 'saved') applySignature_(s, DriveApp.getFileById(savedSigFileId_(me.email)).getBlob(), 'SAVED', me.email);
   else applySignature_(s, blobFromDataUrl_(val.dataUrl), 'IN_PERSON', me.email);
+  return afterSign_(id);
+}
+
+/** Lets a signer sign their own pending signature from inside the platform (no e-mail link needed). */
+function signMine(id, stage, role, val) {
+  const email = currentEmail_();
+  if (!email || !isDomain_(email)) throw new Error('غير مصرح');
+  const s = findSig_(id, stage, role);
+  if (!s || s.Status !== 'PENDING') throw new Error('لا يوجد توقيع معلّق');
+  if (lc_(s.SignerEmail) !== email) throw new Error('هذا التوقيع مخصص لحساب آخر');
+  if (val && val.method === 'saved') {
+    const fid = savedSigFileId_(email);
+    if (!fid) throw new Error('لا يوجد توقيع محفوظ');
+    applySignature_(s, DriveApp.getFileById(fid).getBlob(), 'SAVED', email);
+  } else {
+    if (!val || !/^data:image\/png;base64,/.test(val.dataUrl || '')) throw new Error('التوقيع مطلوب');
+    applySignature_(s, blobFromDataUrl_(val.dataUrl), 'REMOTE', email);
+  }
   return afterSign_(id);
 }
 

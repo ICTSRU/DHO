@@ -47,6 +47,11 @@ function show(v) {
 }
 async function reload() {
   const d = await api('listTransactions');
+  S.scope = d.scope || 'all';
+  if (S.scope === 'own') {
+    $('#memberHint').classList.remove('hidden'); $('#regTabLbl').textContent = 'عُهدي ومعاملاتي';
+    const h = $('#dashRecent').closest('.card').querySelector('h3'); if (h) h.lastChild.textContent = 'معاملاتي';
+  }
   S.txns = d.txns.sort((a, b) => String(b.CreatedAt).localeCompare(String(a.CreatedAt)));
   S.devices = d.devices; S.sigs = d.sigs;
   renderDash(); renderRegister(); renderSigs(); fillRetSelect();
@@ -415,6 +420,7 @@ async function openTxn(id) {
     let sigHtml = '<table class="t"><thead><tr><th>المرحلة</th><th>الدور</th><th>الموقّع</th><th>الحالة</th><th>الطريقة</th><th>التاريخ</th><th></th></tr></thead><tbody>' +
       d.sigs.map(s => '<tr><td>' + STAGE_AR[s.Stage] + '</td><td>' + ROLE_AR[s.Role] + '</td><td>' + esc(s.SignerName) + '<br><small class="en">' + esc(s.SignerEmail) + '</small></td><td>' +
         (s.Status === 'SIGNED' ? '<span class="chip st-RETURNED">موقّع</span>' : '<span class="chip st-PENDING_HANDOVER">معلّق</span>') + '</td><td>' + (METHOD_AR[s.Method] || '—') + '</td><td>' + dt16(s.SignedAt || s.RequestedAt) + '</td><td class="row">' +
+        (s.Status === 'PENDING' && t.Status !== 'CANCELLED' && String(s.SignerEmail).toLowerCase() === S.me ? '<button class="btn blue sm" data-mine="' + s.Stage + '|' + s.Role + '">✍️ وقّع الآن</button>' : '') +
         (s.Status === 'PENDING' && can('sign') && t.Status !== 'CANCELLED' ? '<button class="btn sm" data-sign="' + s.Stage + '|' + s.Role + '">توقيع حضوري</button>' + (s.SignerEmail ? '<button class="btn ghost sm" data-resend="' + s.Stage + '|' + s.Role + '">إعادة إرسال الرابط</button>' : '') : '') + '</td></tr>').join('') + '</tbody></table>';
     $('#mBody').innerHTML = '<div class="card" style="padding:10px 12px"><h3 style="margin-bottom:8px"><i data-lucide="pen-tool"></i>التواقيع ' + (pend.length ? '— <span class="chip st-PENDING_HANDOVER">' + pend.length + ' معلّق</span>' : '') + '</h3><div class="tw">' + sigHtml + '</div></div>' +
       '<iframe class="docframe" id="docFrame"></iframe>';
@@ -429,6 +435,7 @@ async function openTxn(id) {
     };
     if ($('#mPdf')) $('#mPdf').onclick = async () => { busy(true, 'جارٍ توليد PDF…'); try { await api('regeneratePdf', t.TxnID); toast('تم توليد PDF', 'ok'); } catch (e) { toast(e.message, 'err'); } busy(false); };
     $$('[data-sign]', $('#mBody')).forEach(b => b.onclick = () => { const [st, ro] = b.dataset.sign.split('|'); signDialog(t.TxnID, st, ro, d.sigs.find(s => s.Stage === st && s.Role === ro)); });
+    $$('[data-mine]', $('#mBody')).forEach(b => b.onclick = () => { const [st, ro] = b.dataset.mine.split('|'); signDialog(t.TxnID, st, ro, d.sigs.find(s => s.Stage === st && s.Role === ro), true); });
     $$('[data-resend]', $('#mBody')).forEach(b => b.onclick = async () => {
       const [st, ro] = b.dataset.resend.split('|'); busy(true, 'جارٍ إرسال الرابط…');
       try { await api('resendSignRequest', t.TxnID, st, ro); toast('أُرسل رابط التوقيع', 'ok'); } catch (e) { toast(e.message, 'err'); } busy(false);
@@ -438,15 +445,19 @@ async function openTxn(id) {
 function closeModal() { $('#modal').classList.add('hidden'); $('#mBody').innerHTML = ''; }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 
-function signDialog(id, stage, role, s) {
-  $('#mTitle').textContent = 'توقيع حضوري — ' + ROLE_AR[role] + ' — ' + id;
+function signDialog(id, stage, role, s, mine) {
+  $('#mTitle').textContent = (mine ? 'توقيعك — ' : 'توقيع حضوري — ') + ROLE_AR[role] + ' — ' + id;
   $('#mActions').innerHTML = '<button class="btn ghost sm" id="sgBack">رجوع</button>';
-  $('#mBody').innerHTML = '<div id="sgHost"></div><div class="row" style="margin-top:12px"><span class="hint">يُوثَّق التوقيع بحسابك (' + esc(S.me) + ') بصفتك شاهداً على التوقيع الحضوري.</span><span class="spacer"></span><button class="btn" id="sgDo">اعتماد التوقيع</button></div>';
-  const box = SigBox($('#sgHost'), { title: ROLE_AR[role], me: S.me, savedUrl: () => S.saved, allowRemote: false, getSigner: () => ({ name: s.SignerName, email: s.SignerEmail }) });
+  $('#mBody').innerHTML = '<div id="sgHost"></div>' + (mine ? '<label class="row" style="gap:6px;margin-top:10px;font-size:13px"><input type="checkbox" id="sgAck" style="width:auto"> اطّلعت على المحضر والإقرار الوارد فيه وأوافق عليه</label>' : '') +
+    '<div class="row" style="margin-top:12px"><span class="hint">' + (mine ? 'يُوثَّق التوقيع بحسابك الجامعي والختم الزمني وبصمة SHA-256.' : 'يُوثَّق التوقيع بحسابك (' + esc(S.me) + ') بصفتك شاهداً على التوقيع الحضوري.') + '</span><span class="spacer"></span><button class="btn" id="sgDo">اعتماد التوقيع</button></div>';
+  const box = SigBox($('#sgHost'), { title: ROLE_AR[role], me: S.me, savedUrl: () => S.saved, allowRemote: false, drawLabel: mine ? 'رسم التوقيع الآن' : undefined, getSigner: () => ({ name: s.SignerName, email: s.SignerEmail }) });
   resizePads();
   $('#sgBack').onclick = () => openTxn(id);
   $('#sgDo').onclick = async () => {
-    try { const v = box.value(); busy(true, 'جارٍ اعتماد التوقيع…'); const r = await api('signInPerson', id, stage, role, v); busy(false); toast('تم التوقيع — ' + STATUS_AR[r.Status], 'ok'); await reload(); openTxn(id); }
+    try {
+      if (mine && !$('#sgAck').checked) throw new Error('يرجى تأكيد الاطلاع والموافقة');
+      const v = box.value(); busy(true, 'جارٍ اعتماد التوقيع…'); const r = await api(mine ? 'signMine' : 'signInPerson', id, stage, role, v);
+      await keepMine([v]); busy(false); toast('تم التوقيع — ' + STATUS_AR[r.Status], 'ok'); await reload(); openTxn(id); }
     catch (e) { busy(false); toast(e.message, 'err'); }
   };
 }
@@ -579,7 +590,7 @@ async function loadAdmin() {
   try {
     const d = await api('getAdminData');
     const st = {}; d.settings.forEach(s => st[s.Key] = s.Value);
-    $('#sSig').value = st.SIG_DISPLAY || 'image'; $('#sAccess').value = st.ACCESS_MODE || 'LIST'; $('#sNotify').value = st.NOTIFY_ON_COMPLETE || 'yes'; $('#sReqStart').value = st.REQ_SEQ_START || '1';
+    $('#sSig').value = st.SIG_DISPLAY || 'image'; $('#sAccess').value = st.ACCESS_MODE || 'DOMAIN'; $('#sDefRole').value = st.DOMAIN_DEFAULT_ROLE || 'Member'; $('#sNotify').value = st.NOTIFY_ON_COMPLETE || 'yes'; $('#sReqStart').value = st.REQ_SEQ_START || '1';
     $('#sAppMand').value = st.APPROVAL_MANDATORY || 'yes'; $('#sAppName').value = st.APPROVER_NAME || 'محمد المهدي'; $('#sAppTitle').value = st.APPROVER_TITLE || 'مدير التشغيل'; $('#sAppEmail').value = st.APPROVER_EMAIL || 'm.elmahdy@sr.edu.sa';
     $('#lTypes').value = d.lists.DeviceTypes.join('\n'); $('#lDepts').value = d.lists.Departments.join('\n'); $('#lConds').value = d.lists.Conditions.join('\n'); $('#lUnits').value = d.lists.Units.join('\n');
     $('#logTable').innerHTML = d.log.length ? '<table class="t"><thead><tr><th>البريد</th><th>التاريخ</th><th>الوقت</th><th>الإجراء</th></tr></thead><tbody>' + d.log.map(l => '<tr><td class="en">' + esc(l.Email) + '</td><td>' + esc(d10(l.Date)) + '</td><td>' + esc(l.Time) + '</td><td>' + esc(l.Action) + '</td></tr>').join('') + '</tbody></table>' : '<div class="empty">لا يوجد</div>';
@@ -637,8 +648,8 @@ function renderUsersPanel() {
   $$('[data-ok]').forEach(b => b.onclick = () => decide(b.dataset.ok, true, $('[data-rr="' + b.dataset.ok + '"]').value));
   $$('[data-no]').forEach(b => b.onclick = () => { if (confirm('رفض طلب ' + b.dataset.no + '؟')) decide(b.dataset.no, false); });
   renderUserTable();
-  $('#uMatrix').innerHTML = '<table class="t"><thead><tr><th>الصلاحية</th><th>الوصف</th>' + ['Admin', 'Editor', 'Viewer'].map(r => '<th style="text-align:center">' + esc(UP.roleLabels[r]) + '</th>').join('') + '<th style="text-align:center">' + esc(UP.roleLabels.Custom) + '</th></tr></thead><tbody>' +
-    Object.keys(UP.perms).map(p => '<tr><td class="en"><b>' + p + '</b></td><td>' + esc(UP.perms[p]) + '</td>' + ['Admin', 'Editor', 'Viewer'].map(r => '<td style="text-align:center">' + (UP.rolePerms[r].indexOf(p) > -1 ? '✔' : '—') + '</td>').join('') + '<td style="text-align:center">حسب الاختيار</td></tr>').join('') + '</tbody></table>';
+  $('#uMatrix').innerHTML = '<table class="t"><thead><tr><th>الصلاحية</th><th>الوصف</th>' + ['Admin', 'Editor', 'Viewer', 'Member'].map(r => '<th style="text-align:center">' + esc(UP.roleLabels[r]) + '</th>').join('') + '<th style="text-align:center">' + esc(UP.roleLabels.Custom) + '</th></tr></thead><tbody>' +
+    Object.keys(UP.perms).map(p => '<tr><td class="en"><b>' + p + '</b></td><td>' + esc(UP.perms[p]) + '</td>' + ['Admin', 'Editor', 'Viewer', 'Member'].map(r => '<td style="text-align:center">' + (UP.rolePerms[r].indexOf(p) > -1 ? '✔' : '—') + '</td>').join('') + '<td style="text-align:center">حسب الاختيار</td></tr>').join('') + '</tbody></table>';
 }
 function renderUserTable() {
   const q = $('#uSearch').value.trim().toLowerCase(), rf = $('#uRoleF').value, af = $('#uActF').value;
@@ -672,7 +683,7 @@ $('#uSave').onclick = async () => {
 };
 $('#sSave').onclick = async () => {
   busy(true);
-  try { await api('saveSetting', 'SIG_DISPLAY', $('#sSig').value); await api('saveSetting', 'ACCESS_MODE', $('#sAccess').value); await api('saveSetting', 'REQ_SEQ_START', String(Math.max(1, Number($('#sReqStart').value) || 1))); await api('saveSetting', 'APPROVAL_MANDATORY', $('#sAppMand').value); await api('saveSetting', 'APPROVER_NAME', $('#sAppName').value.trim()); await api('saveSetting', 'APPROVER_TITLE', $('#sAppTitle').value.trim()); await api('saveSetting', 'APPROVER_EMAIL', $('#sAppEmail').value.trim().toLowerCase());
+  try { await api('saveSetting', 'SIG_DISPLAY', $('#sSig').value); await api('saveSetting', 'ACCESS_MODE', $('#sAccess').value); await api('saveSetting', 'DOMAIN_DEFAULT_ROLE', $('#sDefRole').value); await api('saveSetting', 'REQ_SEQ_START', String(Math.max(1, Number($('#sReqStart').value) || 1))); await api('saveSetting', 'APPROVAL_MANDATORY', $('#sAppMand').value); await api('saveSetting', 'APPROVER_NAME', $('#sAppName').value.trim()); await api('saveSetting', 'APPROVER_TITLE', $('#sAppTitle').value.trim()); await api('saveSetting', 'APPROVER_EMAIL', $('#sAppEmail').value.trim().toLowerCase());
     S.settings = await api('saveSetting', 'NOTIFY_ON_COMPLETE', $('#sNotify').value); applyApprover(); toast('تم حفظ الإعدادات', 'ok'); } catch (e) { toast(e.message, 'err'); }
   busy(false);
 };
