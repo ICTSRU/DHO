@@ -1204,19 +1204,19 @@ function docHtml_(f, stage, forPdf) {
   return '<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8">' + fonts + '<style>' +
     '@page{size:A4;margin:14mm}body{font-family:Cairo,Tahoma,Arial,sans-serif;color:#241436;font-size:11.5px;margin:0;padding:12px}' +
     '.top{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #501e8c;padding-bottom:8px}' +
-    '.top img{height:44px}.ttl{text-align:center;margin:12px 0 4px}.ttl h1{font-size:18px;margin:0;color:#501e8c}' +
-    '.ttl .en{font-size:11px;color:#6b5a80}.meta{display:flex;justify-content:space-between;background:#f0ebf8;padding:6px 10px;border-radius:4px;margin:8px 0;font-size:11px}' +
-    'h2{font-size:13px;color:#fff;background:#501e8c;padding:4px 10px;border-radius:3px;margin:14px 0 6px}h2.r{background:#0a6eaa}' +
-    'table{width:100%;border-collapse:collapse}.kv th{background:#f7f5fb;width:16%;text-align:right;font-weight:600}.kv th,.kv td{border:1px solid #ddd3ec;padding:4px 6px}' +
-    '.dv th{background:#3a1464;color:#fff;font-weight:600}.dv th,.dv td{border:1px solid #ddd3ec;padding:4px;text-align:center}.en{direction:ltr;unicode-bidi:isolate}' +
-    '.ack{border:1px dashed #501e8c;background:#fbf9fe;padding:8px 10px;margin-top:8px;line-height:1.8}' +
+    '.top img{height:44px}.ttl{text-align:center;margin:12px 0 4px}.ttl h1{font-size:18px;margin:0;color:#000;font-weight:700}' +
+    '.ttl .en{font-size:11px;color:#000;font-weight:700}.meta{display:flex;justify-content:space-between;border:1px solid #ddd3ec;padding:6px 10px;border-radius:4px;margin:8px 0;font-size:11px;color:#000;font-weight:700}.meta b{color:#0a6eaa}' +
+    'h2{font-size:13.5px;color:#000;font-weight:700;background:none;border-bottom:2px solid #501e8c;padding:2px 2px 4px;margin:14px 0 6px}h2.r{border-bottom-color:#0a6eaa}' +
+    'table{width:100%;border-collapse:collapse}.kv th{width:16%;text-align:right;font-weight:700;color:#000}.kv td{color:#0a6eaa;font-weight:600}.kv th,.kv td{border:1px solid #c9bde0;padding:4px 6px}' +
+    '.dv th{color:#000;font-weight:700;border-bottom:2px solid #501e8c}.dv td{color:#0a6eaa;font-weight:600}.dv td small{color:#0a6eaa}.dv th,.dv td{border:1px solid #c9bde0;padding:4px;text-align:center}.en{direction:ltr;unicode-bidi:isolate}' +
+    '.ack{border:1px dashed #501e8c;padding:8px 10px;margin-top:8px;line-height:1.8;color:#000}.ack b{color:#000;font-weight:700}' +
     '.sgs{margin-top:8px}.sg{border:1px solid #ddd3ec;width:50%;vertical-align:top;text-align:center;padding:6px;height:120px}' +
-    '.sr{font-weight:700;color:#501e8c}.si{max-height:62px;max-width:200px;margin:4px auto;display:block}.sn{font-weight:600}.sm{color:#6b5a80;font-size:10px}' +
+    '.sr{font-weight:700;color:#000}.si{max-height:62px;max-width:200px;margin:4px auto;display:block}.sn{font-weight:700;color:#0a6eaa}.sm{color:#0a6eaa;font-size:10px}' +
     '.hash{font-family:monospace;font-size:8.5px;color:#8a7aa0;direction:ltr}.pend{color:#b26b00;margin:22px 0;font-weight:600}' +
     '.stamp{display:inline-block;border:2px solid #0a6eaa;color:#0a6eaa;padding:6px 12px;border-radius:4px;margin:12px 0;font-weight:700}' +
     '.foot{margin-top:14px;border-top:1px solid #ddd3ec;padding-top:6px;font-size:9.5px;color:#6b5a80;display:flex;justify-content:space-between}' +
     '</style></head><body>' +
-    '<div class="top">' + logo(L.sru, 'l1') + '<div style="text-align:center;font-size:10px;color:#6b5a80">الإدارة التنفيذية للاتصالات وتقنية المعلومات<br>مركز عمليات تقنية المعلومات (ITOC)</div>' + logo(L.ictd, 'l2') + '</div>' +
+    '<div class="top">' + logo(L.sru, 'l1') + '<div style="text-align:center;font-size:10.5px;color:#000;font-weight:700">الإدارة التنفيذية للاتصالات وتقنية المعلومات<br>مركز عمليات تقنية المعلومات (ITOC)</div>' + logo(L.ictd, 'l2') + '</div>' +
     '<div class="ttl"><h1>' + (ret ? 'محضر إرجاع عهدة أجهزة وإخلاء طرف' : 'طلب صرف مواد ومحضر تسليم عهدة أجهزة') + '</h1><div class="en">' + (ret ? 'Device Return & Custody Clearance Record' : 'Materials Issue Requisition & Device Handover Record') + ' · ' + FORM_REF + '</div></div>' +
     '<div class="meta"><span>رقم المعاملة: <b class="en">' + esc_(t.TxnID) + '</b></span>' + (t.RequisitionNo ? '<span>رقم طلب الصرف: <b class="en">' + esc_(t.RequisitionNo) + '</b></span>' : '') + '<span>الحالة: <b>' + statusTxt + '</b></span><span>تاريخ الإنشاء: ' + fmtDT_(t.CreatedAt) + '</span></div>' +
     '<h2>أولاً: بيانات المستلم</h2>' + kv([
