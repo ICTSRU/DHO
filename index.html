@@ -17,6 +17,8 @@ main{flex:1;display:flex;align-items:center;justify-content:center;padding:30px 
 .card p{color:var(--mut);line-height:1.9;font-size:14px}
 .btn{display:inline-flex;gap:10px;align-items:center;justify-content:center;background:var(--p);color:#fff;text-decoration:none;border-radius:4px;padding:12px 22px;font-weight:700;margin-top:10px;width:100%}
 .btn:hover{background:var(--pd)}
+.spin{width:20px;height:20px;border:3px solid #f0ebf8;border-top-color:#501e8c;border-radius:50%;animation:sp 1s linear infinite;display:inline-block}
+@keyframes sp{to{transform:rotate(360deg)}}
 .dom{direction:ltr;unicode-bidi:isolate;font-weight:700;color:var(--b)}
 footer{background:linear-gradient(110deg,#3a1464,#2e2a80);color:#e7e0f4;display:flex;justify-content:space-between;align-items:center;padding:14px 22px;font-size:12px;gap:10px;flex-wrap:wrap}
 footer img{height:44px;background:#fff;border-radius:6px;padding:4px 8px;display:block}.badge{background:rgba(255,255,255,.18);border-radius:20px;padding:2px 10px;font-weight:700}
@@ -30,8 +32,10 @@ footer img{height:44px;background:#fff;border-radius:6px;padding:4px 8px;display
   <div class="card">
     <div style="font-size:40px">📦✍️</div>
     <h1>منصة استلام وتسليم الأجهزة</h1>
-    <p>محاضر تسليم وإرجاع العُهد التقنية بتوقيع إلكتروني.<br>تسجيل الدخول يتم بالبريد الجامعي فقط <span class="dom">@sr.edu.sa</span><br>ستنتقل الآن إلى صفحة دخول Google.</p>
-    <a class="btn" id="go" href="#">تسجيل الدخول بحساب الجامعة</a>
+    <p>محاضر تسليم وإرجاع العُهد التقنية بتوقيع إلكتروني.<br>الدخول تلقائي بحسابك الجامعي <span class="dom">@sr.edu.sa</span> المسجّل في المتصفح.</p>
+    <div id="auto" style="display:flex;align-items:center;justify-content:center;gap:10px;color:#501e8c;font-weight:700;margin:6px 0 4px"><span class="spin"></span><span id="autoTxt">جارٍ الدخول تلقائياً…</span></div>
+    <a class="btn" id="go" href="#">الدخول الآن</a>
+    <p style="margin:12px 0 0;font-size:12.5px"><a id="other" href="#" style="color:#0a6eaa">الدخول بحساب جامعي آخر</a> · <a id="stop" href="#" style="color:#6b5a80">إيقاف الدخول التلقائي</a></p>
   </div>
 </main>
 <footer>
@@ -42,7 +46,23 @@ footer img{height:44px;background:#fff;border-radius:6px;padding:4px 8px;display
 <script>
 /* رابط تطبيق الويب المنشور (Apps Script /exec) */
 const WEB_APP_URL = 'https://script.google.com/a/macros/sr.edu.sa/s/AKfycbxULFoQeOQt7EYyLcrP_-jf_Azv0w5XIsznCz8HhnGr2jY9GLjZopXiKDV9lTFl3EAy4w/exec';
-document.getElementById('go').href = 'https://accounts.google.com/AccountChooser?hd=sr.edu.sa&continue=' + encodeURIComponent(WEB_APP_URL);
+/* Automatic sign-in: Google opens the platform with the @sr.edu.sa account already signed in to the browser
+   (the /a/macros/sr.edu.sa/ URL picks the university account even when several Google accounts are signed in).
+   Query parameters are passed through (?sign=… signing links, ?page=mysig). Add ?stay=1 to show this page without redirecting. */
+const qs = new URLSearchParams(location.search);
+const stay = qs.get('stay') === '1';
+qs.delete('stay');
+const TARGET = WEB_APP_URL + (qs.toString() ? '?' + qs.toString() : '');
+const OTHER = 'https://accounts.google.com/AccountChooser?hd=sr.edu.sa&continue=' + encodeURIComponent(TARGET);
+const go = document.getElementById('go');
+go.href = TARGET;
+go.onclick = e => { e.preventDefault(); location.replace(TARGET); };
+document.getElementById('other').href = OTHER;
+let timer = null;
+function stopAuto() { clearTimeout(timer); document.getElementById('auto').style.display = 'none'; }
+document.getElementById('stop').onclick = e => { e.preventDefault(); stopAuto(); };
+if (stay) stopAuto();
+else timer = setTimeout(() => location.replace(TARGET), 1200);
 </script>
 </body>
 </html>
