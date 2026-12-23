@@ -34,12 +34,17 @@ async function init() {
   } catch (e) { toast(e.message, 'err'); }
   busy(false);
 }
+function loadHelp() {
+  const v = $('#helpVideo'), c = BOOT.config;
+  if (!v.getAttribute('src')) { v.poster = c.helpPoster; v.src = c.helpVideo; $('#helpOpen').href = c.helpVideo; $('#helpDl').href = c.helpVideo; }
+}
 function icons() { try { lucide.createIcons(); } catch (e) { } }
 function show(v) {
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   $$('main > section').forEach(s => s.classList.toggle('hidden', s.id !== 'v-' + v));
   if (v === 'adm') loadAdmin();
   if (v === 'usr') loadUsers();
+  if (v === 'help') loadHelp(); else { const hv = $('#helpVideo'); if (hv && !hv.paused) hv.pause(); }
   if (v === 'rep') renderReports();
   if (v === 'sigs') renderSigs();
   if (v === 'ret') fillRetSelect();

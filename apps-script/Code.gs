@@ -229,7 +229,8 @@ function include(f) { return HtmlService.createHtmlOutputFromFile(f).getContent(
 function publicConfig_() {
   return {
     appTitle: CONFIG.APP_TITLE, appTitleEn: CONFIG.APP_TITLE_EN, domain: CONFIG.DOMAIN,
-    formsHub: CONFIG.FORMS_HUB, support: CONFIG.SUPPORT_EMAIL, logos: CONFIG.LOGOS
+    formsHub: CONFIG.FORMS_HUB, support: CONFIG.SUPPORT_EMAIL, logos: CONFIG.LOGOS,
+    helpVideo: 'https://ictsru.github.io/DHO/assets/help/dho-guide.mp4', helpPoster: 'https://ictsru.github.io/DHO/assets/help/dho-guide-poster.jpg'
   };
 }
 

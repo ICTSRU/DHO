@@ -27,6 +27,7 @@
   <button data-v="mysig"><i data-lucide="signature"></i>توقيعي</button>
   <button data-v="usr" data-perm="users"><i data-lucide="users"></i>المستخدمون والصلاحيات <span class="chip st-PENDING_HANDOVER hidden" id="reqBadge"></span></button>
   <button data-v="adm" data-perm="settings"><i data-lucide="settings"></i>الإعدادات</button>
+  <button data-v="help"><i data-lucide="circle-help"></i>المساعدة</button>
 </nav>
 
 <main>
@@ -240,6 +241,36 @@
       <div class="tw" id="uTable" style="margin-top:12px"></div>
     </div>
     <div class="card"><h3><i data-lucide="grid-3x3"></i>مصفوفة الأدوار والصلاحيات</h3><div class="tw" id="uMatrix"></div></div>
+  </section>
+
+  <!-- ========== Help ========== -->
+  <section id="v-help" class="hidden">
+    <div class="card"><h3><i data-lucide="circle-play"></i>فيديو: كيف تستخدم المنصة بسهولة؟ <span class="hint" style="font-weight:600">(دقيقة و20 ثانية)</span></h3>
+      <video id="helpVideo" controls preload="metadata" playsinline style="width:100%;max-height:68vh;background:#1b1030;border-radius:6px;display:block"></video>
+      <div class="row" style="margin-top:10px"><span class="hint">يشرح الفيديو: الدخول، تسليم جهاز، التوقيع الإلكتروني، محضر PDF، السجل، الإرجاع، التقارير، «توقيعي»، والصلاحيات.</span><span class="spacer"></span>
+        <a class="btn ghost sm" id="helpOpen" target="_blank"><i data-lucide="external-link"></i>فتح في نافذة جديدة</a><a class="btn ghost sm" id="helpDl" download="دليل-منصة-استلام-وتسليم-الأجهزة.mp4"><i data-lucide="download"></i>تنزيل الفيديو</a></div>
+    </div>
+    <div class="card"><h3><i data-lucide="list-ordered"></i>خطوات سريعة</h3>
+      <div class="grid help-steps">
+        <div><b>1. تسليم جهاز</b><span>اكتب الرقم الداخلي للمستلم فتُعبّأ بياناته تلقائياً، ثم أضف الأجهزة واختر الغرض.</span></div>
+        <div><b>2. التوقيع</b><span>لكل طرف: توقيع حضوري، أو رفع صورة التوقيع، أو التوقيع المحفوظ، أو رابط آمن يُرسل بالبريد.</span></div>
+        <div><b>3. المحضر</b><span>عند اكتمال التواقيع يُصدر محضر PDF ويُحفظ في مجلد المعاملة ويصل للأطراف بالبريد.</span></div>
+        <div><b>4. المتابعة</b><span>من «سجل المعاملات» ابحث بالرقم الداخلي أو الاسم، وافتح المعاملة لمتابعة التواقيع.</span></div>
+        <div><b>5. الإرجاع</b><span>«إرجاع جهاز» ← «استعراض الكل» ← «اختيار للإرجاع»، ثم سجّل الحالة ووقّع لإخلاء العهدة.</span></div>
+        <div><b>6. توقيعي</b><span>احفظ توقيعك مرة واحدة (رسماً أو صورة) لتستخدمه في أي توقيع بنقرة واحدة.</span></div>
+      </div>
+    </div>
+    <div class="card"><h3><i data-lucide="circle-help"></i>أسئلة شائعة</h3>
+      <details class="faq"><summary>لماذا لا أرى كل المعاملات؟</summary><p>منسوبو الجامعة يرون عُهدهم ومعاملاتهم فقط. صلاحيات التسليم والإرجاع والتقارير تُمنح لفريق تقنية المعلومات من «المستخدمون والصلاحيات».</p></details>
+      <details class="faq"><summary>كيف أوقّع على معاملة مطلوبة مني؟</summary><p>افتح المعاملة من لوحة المتابعة أو «عُهدي ومعاملاتي» واضغط «✍️ وقّع الآن»، أو استخدم الرابط الذي وصلك بالبريد.</p></details>
+      <details class="faq"><summary>لم تصلني رسالة طلب التوقيع</summary><p>راجع مجلد الرسائل غير المرغوبة، أو اطلب من فريق تقنية المعلومات «إعادة إرسال الرابط» من داخل المعاملة.</p></details>
+      <details class="faq"><summary>الرقم الداخلي غير موجود في الدليل</summary><p>أدخل بيانات المستلم يدوياً؛ يُقرأ الدليل من Google Contacts ويُحدَّث تلقائياً كل 30 دقيقة.</p></details>
+      <details class="faq"><summary>يرفض النظام تسليم جهاز «مسجّل كعهدة نشطة»</summary><p>الجهاز (بالرقم التسلسلي أو رقم الأصل) ما زال في عهدة شخص آخر؛ سجّل إرجاعه أولاً ثم أعد تسليمه.</p></details>
+      <details class="faq"><summary>أين أجد محضر PDF؟</summary><p>داخل المعاملة: زر «PDF التسليم» أو «PDF الإرجاع»، أو في مجلد المعاملة على Google Drive.</p></details>
+    </div>
+    <div class="card"><h3><i data-lucide="life-buoy"></i>الدعم الفني</h3>
+      <div class="hint" style="font-size:13.5px">للمساعدة أو الإبلاغ عن مشكلة: <a href="mailto:itoc@sr.edu.sa" class="en"><b>itoc@sr.edu.sa</b></a> — مركز عمليات تقنية المعلومات (ITOC).</div>
+    </div>
   </section>
 
   <!-- ========== Settings ========== -->
