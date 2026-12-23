@@ -20,6 +20,7 @@ const CONFIG = {
   TZ: 'Asia/Riyadh',
   // SRU Contact Directory backend (Directory + Overrides sheets) — source for the extension lookup
   CONTACTS_SHEET_ID: '1PvaYpkCe8JRPqo_sxsHGE66j0sFbUs2vzDEfhbLprjQ',
+  FAVICON: 'https://ictsru.github.io/DHO/assets/logos/favicon-itoc.png',
   LOGOS: {
     sru: 'https://ictsru.github.io/DHO/assets/logos/logo-sru.png',
     ictd: 'https://ictsru.github.io/DHO/assets/logos/logo-ictd.png',
@@ -219,6 +220,7 @@ function page_(file, data, title) {
   t.boot = JSON.stringify(boot).replace(/</g, '\\u003c');
   return t.evaluate()
     .setTitle(title + ' · ITOC')
+    .setFaviconUrl(CONFIG.FAVICON)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -1153,6 +1155,7 @@ function writeJson_(id) {
 
 function logos_(embed) {
   if (!embed) return CONFIG.LOGOS;
+  if (typeof LOGOS_EMBED !== 'undefined') return LOGOS_EMBED;   // embedded official logos (Logos.gs) — no network needed
   const cache = CacheService.getScriptCache();
   const out = {};
   Object.keys(CONFIG.LOGOS).forEach(function (k) {
@@ -1426,10 +1429,15 @@ function regeneratePdf(id) {
 /* ============================ Mail ============================ */
 function mailWrap_(title, inner) {
   return '<div dir="rtl" style="font-family:Tahoma,Arial;max-width:620px;margin:auto;border:1px solid #e3dcef;border-radius:6px;overflow:hidden">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff;border-bottom:1px solid #e3dcef"><tr>' +
+    '<td style="padding:10px 16px;text-align:right"><img src="' + CONFIG.LOGOS.sru + '" alt="جامعة سليمان الراجحي" height="36" style="height:36px;display:inline-block"></td>' +
+    '<td style="padding:10px 16px;text-align:left"><img src="' + CONFIG.LOGOS.ictd + '" alt="ICTD" height="36" style="height:36px;display:inline-block"></td></tr></table>' +
     '<div style="background:linear-gradient(110deg,#501e8c,#4a1f8a,#2b3f9e);color:#fff;padding:16px 20px"><div style="font-size:12px;opacity:.85">جامعة سليمان الراجحي · تقنية المعلومات · ITOC</div>' +
     '<div style="font-size:18px;font-weight:bold;margin-top:4px">' + esc_(title) + '</div></div>' +
     '<div style="padding:18px 20px;color:#241436;line-height:1.9">' + inner + '</div>' +
-    '<div style="background:#3a1464;color:#d9cfee;font-size:11px;padding:10px 20px">' + CONFIG.APP_TITLE + ' · v' + APP_VERSION + ' · للدعم: ' + CONFIG.SUPPORT_EMAIL + '</div></div>';
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#3a1464"><tr>' +
+    '<td style="color:#d9cfee;font-size:11px;padding:10px 20px;text-align:right">' + CONFIG.APP_TITLE + ' · v' + APP_VERSION + ' · للدعم: ' + CONFIG.SUPPORT_EMAIL + '</td>' +
+    '<td style="padding:8px 16px;text-align:left"><a href="' + CONFIG.FORMS_HUB + '"><img src="' + CONFIG.LOGOS.itoc + '" alt="ITOC" height="30" style="height:30px;background:#fff;border-radius:4px;padding:3px 6px"></a></td></tr></table></div>';
 }
 function sendMail_(to, subject, html, attachments) {
   const opts = { htmlBody: html, name: CONFIG.SENDER_NAME, attachments: attachments || [] };
