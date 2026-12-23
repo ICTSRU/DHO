@@ -1198,7 +1198,17 @@ function docHtml_(f, stage, forPdf) {
     return '<td class="sg"><div class="sr">' + roleAr_(role) + '</div>' + mark +
       '<div class="sn">' + esc_(s.SignerName) + (idOf(role) ? ' — <span class="en">ID: ' + esc_(idOf(role)) + '</span>' : '') + '</div><div class="sm">' + esc_(s.SignerEmail || '') + '</div>' +
       (s.SignedAt ? '<div class="sm">' + fmtDT_(s.SignedAt) + ' · ' + (METHOD_AR[s.Method] || '') + '</div>' : '') +
-      (s.Hash ? '<div class="hash">SHA-256: ' + s.Hash.slice(0, 24) + '…</div>' : '') + '</td>';
+      (s.Hash ? '<div class="hash">SHA-256: ' + s.Hash.slice(0, 16) + '…</div>' : '') + '</td>';
+  };
+  // signature cells in compact rows of up to 4 (one row for the usual 3–4 signers)
+  const sigRows = function (cells) {
+    const per = Math.min(4, Math.max(2, cells.length)), out = [];
+    for (let i = 0; i < cells.length; i += per) {
+      const row = cells.slice(i, i + per);
+      while (row.length < per) row.push('<td class="sg" style="border:0"></td>');
+      out.push('<tr>' + row.join('') + '</tr>');
+    }
+    return '<table class="sgs">' + out.join('') + '</table>';
   };
   const kv = function (pairs) {
     return '<table class="kv">' + pairs.map(function (p) {
@@ -1216,20 +1226,21 @@ function docHtml_(f, stage, forPdf) {
   const fonts = forPdf ? '' : '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap">';
   const statusTxt = STATUS_AR[t.Status] || t.Status;
   return '<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8">' + fonts + '<style>' +
-    '@page{size:A4;margin:14mm}body{font-family:Cairo,Tahoma,Arial,sans-serif;color:#241436;font-size:11.5px;margin:0;padding:12px}' +
-    '.top{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #501e8c;padding-bottom:8px}' +
-    '.top img{height:44px}.ttl{text-align:center;margin:12px 0 4px}.ttl h1{font-size:18px;margin:0;color:#000;font-weight:700}' +
-    '.ttl .en{font-size:11px;color:#000;font-weight:700}.meta{display:flex;justify-content:space-between;border:1px solid #ddd3ec;padding:6px 10px;border-radius:4px;margin:8px 0;font-size:11px;color:#000;font-weight:700}.meta b{color:#0a6eaa}' +
-    'h2{font-size:13.5px;color:#000;font-weight:700;background:none;border-bottom:2px solid #501e8c;padding:2px 2px 4px;margin:14px 0 6px}h2.r{border-bottom-color:#0a6eaa}' +
-    'table{width:100%;border-collapse:collapse}.kv th{width:16%;text-align:right;font-weight:700;color:#000}.kv td{color:#0a6eaa;font-weight:600}.kv th,.kv td{border:1px solid #c9bde0;padding:4px 6px}' +
-    '.dv th{color:#000;font-weight:700;border-bottom:2px solid #501e8c}.dv td{color:#0a6eaa;font-weight:600}.dv td small{color:#0a6eaa}.dv th,.dv td{border:1px solid #c9bde0;padding:4px;text-align:center}.en{direction:ltr;unicode-bidi:isolate}' +
-    '.ack{border:1px dashed #501e8c;padding:8px 10px;margin-top:8px;line-height:1.8;color:#000}.ack b{color:#000;font-weight:700}' +
-    '.sgs{margin-top:8px}.sg{border:1px solid #ddd3ec;width:50%;vertical-align:top;text-align:center;padding:6px;height:120px}' +
-    '.sr{font-weight:700;color:#000}.si{max-height:62px;max-width:200px;margin:4px auto;display:block}.sn{font-weight:700;color:#0a6eaa}.sm{color:#0a6eaa;font-size:10px}' +
-    '.hash{font-family:monospace;font-size:8.5px;color:#8a7aa0;direction:ltr}.pend{color:#b26b00;margin:22px 0;font-weight:600}' +
-    '.stamp{display:inline-block;border:2px solid #0a6eaa;color:#0a6eaa;padding:6px 12px;border-radius:4px;margin:12px 0;font-weight:700}' +
-    '.foot{margin-top:14px;border-top:1px solid #ddd3ec;padding-top:6px;font-size:9.5px;color:#6b5a80;display:flex;justify-content:space-between}' +
-    '</style></head><body>' +
+    '@page{size:A4;margin:8mm 9mm}body{font-family:Cairo,Tahoma,Arial,sans-serif;color:#241436;font-size:10.5px;margin:0;padding:0}' +
+    '.top{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #501e8c;padding-bottom:4px}' +
+    '.top img{height:34px}.ttl{text-align:center;margin:5px 0 2px}.ttl h1{font-size:15.5px;margin:0;color:#000;font-weight:700}' +
+    '.ttl .en{font-size:11px;color:#000;font-weight:700}.meta{display:flex;justify-content:space-between;border:1px solid #ddd3ec;padding:3px 8px;border-radius:4px;margin:4px 0;font-size:10px;color:#000;font-weight:700}.meta b{color:#0a6eaa}' +
+    'h2{font-size:11.5px;color:#000;font-weight:700;background:none;border-bottom:1.5px solid #501e8c;padding:0 2px 2px;margin:7px 0 3px}h2.r{border-bottom-color:#0a6eaa}' +
+    'table{width:100%;border-collapse:collapse}.kv th{width:16%;text-align:right;font-weight:700;color:#000}.kv td{color:#0a6eaa;font-weight:600}.kv th,.kv td{border:1px solid #c9bde0;padding:2px 5px;line-height:1.35}' +
+    '.dv th{color:#000;font-weight:700;border-bottom:2px solid #501e8c}.dv td{color:#0a6eaa;font-weight:600}.dv td small{color:#0a6eaa}.dv th,.dv td{border:1px solid #c9bde0;padding:2px 3px;text-align:center;line-height:1.3}.dv th{font-size:9.5px}.en{direction:ltr;unicode-bidi:isolate}' +
+    '.ack{border:1px dashed #501e8c;padding:3px 7px;margin-top:4px;line-height:1.5;color:#000;font-size:9.8px}.ack b{color:#000;font-weight:700}' +
+    '.sgs{margin-top:3px;table-layout:fixed;page-break-inside:avoid}.sg{border:1px solid #c9bde0;vertical-align:top;text-align:center;padding:3px 3px 2px;height:92px}' +
+    '.sr{font-weight:700;color:#000;font-size:9.5px;line-height:1.3}.si{max-height:40px;max-width:150px;margin:2px auto;display:block}.sn{font-weight:700;color:#0a6eaa;font-size:9.8px;line-height:1.3}.sm{color:#0a6eaa;font-size:8.3px;line-height:1.3;word-break:break-all}' +
+    '.hash{font-family:monospace;font-size:7.3px;color:#8a7aa0;direction:ltr}.pend{color:#b26b00;margin:12px 0;font-weight:600}' +
+    '.stamp{display:inline-block;border:1.5px solid #0a6eaa;color:#0a6eaa;padding:3px 8px;border-radius:4px;margin:6px 0;font-weight:700;font-size:9.5px}' +
+    '.foot{margin-top:6px;border-top:1px solid #ddd3ec;padding-top:3px;font-size:8.3px;color:#6b5a80;display:flex;justify-content:space-between;align-items:center}' +
+    '.ret .sg{height:74px}.ret .si{max-height:30px}.ret .pend{margin:8px 0}.ret h2{margin:5px 0 2px}' +
+    '</style></head><body' + (ret ? ' class="ret"' : '') + '>' +
     '<div class="top">' + logo(L.sru, 'l1') + '<div style="text-align:center;font-size:10.5px;color:#000;font-weight:700">الإدارة التنفيذية للاتصالات وتقنية المعلومات<br>مركز عمليات تقنية المعلومات (ITOC)</div>' + logo(L.ictd, 'l2') + '</div>' +
     '<div class="ttl"><h1>' + (ret ? 'محضر إرجاع عهدة أجهزة وإخلاء طرف' : 'طلب صرف مواد ومحضر تسليم عهدة أجهزة') + '</h1><div class="en">' + (ret ? 'Device Return & Custody Clearance Record' : 'Materials Issue Requisition & Device Handover Record') + ' · ' + FORM_REF + '</div></div>' +
     '<div class="meta"><span>رقم المعاملة: <b class="en">' + esc_(t.TxnID) + '</b></span>' + (t.RequisitionNo ? '<span>رقم طلب الصرف: <b class="en">' + esc_(t.RequisitionNo) + '</b></span>' : '') + '<span>الحالة: <b>' + statusTxt + '</b></span><span>تاريخ الإنشاء: ' + fmtDT_(t.CreatedAt) + '</span></div>' +
@@ -1242,29 +1253,23 @@ function docHtml_(f, stage, forPdf) {
       ['تاريخ التسليم', d10_(t.HandoverDate), 'نوع العهدة', t.HandoverType],
       ['الإرجاع المتوقع', d10_(t.ExpectedReturnDate) || '—', 'الغرض', t.Purpose],
       ['المُسلِّم — Issued By', t.DeliveredByName + (t.DeliveredByEmpID ? ' (' + t.DeliveredByEmpID + ')' : ''), 'المعتمِد — Approval', t.ApprovalRequired === 'FALSE' ? 'غير مطلوب' : apprOf_(t).map(function (a) { return [a.name, a.title].filter(Boolean).join(' — '); }).join(' · ')],
-      ['ملاحظات', t.HandoverNotes, '', '']]) +
+    ].concat(t.HandoverNotes ? [['ملاحظات', t.HandoverNotes, '', '']] : [])) +
     '<h2>ثالثاً: الأصناف / الأجهزة المصروفة</h2><table class="dv"><tr><th>S.No</th><th>رمز الصنف<br>Item Code</th><th>الوصف<br>Description</th><th>الرقم التسلسلي</th><th>رقم الأصل</th><th>الوحدة<br>Unit</th><th>المطلوب<br>Qty Req</th><th>المصروف<br>Qty Issued</th><th>الحالة</th><th>ملاحظات<br>Remarks</th>' + (ret ? '<th>عند الإرجاع</th>' : '') + '</tr>' + devRows + '</table>' +
     '<div class="sm" style="margin-top:3px">*** رمز الصنف والوصف وفق الملف الرئيسي للنظام (System Master File) إن وجد.</div>' +
     '<div class="ack"><b>إقرار المستلم:</b> أقرّ أنا الموقّع أدناه باستلام الأجهزة الموضحة أعلاه بالحالة المدونة، وأتعهد بالمحافظة عليها واستخدامها للأغراض الرسمية فقط، وعدم التصرف فيها أو نقلها للغير، وإبلاغ تقنية المعلومات فوراً عن أي عطل أو فقدان، وإعادتها عند انتهاء الغرض أو عند طلبها أو عند انتهاء العلاقة الوظيفية.</div>' +
-    '<h2>توقيعات الطلب والاعتماد والتسليم</h2><table class="sgs">' +
+    '<h2>توقيعات الطلب والاعتماد والتسليم</h2>' +
     (function () {
       const apr = f.sigs.filter(function (s) { return /^APPROVER(_\d+)?$/.test(s.Role); }).map(function (s) { return s.Role; })
         .sort(function (a, b) { return (Number((a.split('_')[1]) || 1)) - (Number((b.split('_')[1]) || 1)); });
-      if (!S('REQUESTER') && !apr.length) return '';
-      const cells = [S('REQUESTER') ? sigBox('REQUESTER') : '<td class="sg"><div class="sr">' + ROLE_AR.REQUESTER + '</div><div class="pend" style="color:#6b5a80">المستلم نفسه</div></td>']
-        .concat(apr.length ? apr.map(function (r) { return sigBox(r); }) : ['<td class="sg"><div class="sr">' + ROLE_AR.APPROVER + '</div><div class="pend" style="color:#6b5a80">غير مطلوب</div></td>']);
-      if (cells.length % 2) cells.push('<td class="sg" style="border:0"></td>');
-      let out = '';
-      for (let i = 0; i < cells.length; i += 2) out += '<tr>' + cells[i] + cells[i + 1] + '</tr>';
-      return out;
+      const roles = (S('REQUESTER') ? ['REQUESTER'] : []).concat(apr, ['DELIVERER', 'RECIPIENT']);
+      return sigRows(roles.map(function (r) { return sigBox(r); }));
     })() +
-    '<tr>' + sigBox('DELIVERER') + sigBox('RECIPIENT') + '</tr></table>' +
     (ret ? '<h2 class="r">رابعاً: بيانات الإرجاع</h2>' + kv([
       ['تاريخ الإرجاع', d10_(t.ReturnDate), 'اكتمال الملحقات', t.AccessoriesComplete],
       ['المُعيد', t.ReturnedByName, 'المُستلِم (تقنية المعلومات)', t.ReceivedBackByName],
       ['ملاحظات الإرجاع', t.ReturnNotes, 'اكتمل في', fmtDT_(t.ReturnCompletedAt) || '—']]) +
       '<div class="ack"><b>إخلاء العهدة:</b> تمت إعادة الأجهزة الموضحة أعلاه وفحصها، وتُخلى عهدة المستلم منها وفق الحالة المدونة عند الإرجاع، وتبقى أي ملاحظات مدونة محل متابعة.</div>' +
-      '<h2 class="r">توقيعات الإرجاع</h2><table class="sgs"><tr>' + sigBox('RETURNER') + sigBox('RECEIVER') + '</tr></table>' : '') +
+      '<h2 class="r">توقيعات الإرجاع</h2>' + sigRows([sigBox('RETURNER'), sigBox('RECEIVER')]) : '') +
     '<div class="foot">' + (L.itoc ? '<img src="' + L.itoc + '" style="height:26px" onerror="this.style.display=\'none\'">' : '') + '<span>' + CONFIG.APP_TITLE + ' · v' + APP_VERSION + ' · ' + FORM_REF + '</span><span>وثيقة إلكترونية — التواقيع موثقة بالحساب الجامعي والختم الزمني وبصمة SHA-256</span></div>' +
     '</body></html>';
 }
