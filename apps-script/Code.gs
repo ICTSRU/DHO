@@ -20,11 +20,13 @@ const CONFIG = {
   TZ: 'Asia/Riyadh',
   // SRU Contact Directory backend (Directory + Overrides sheets) — source for the extension lookup
   CONTACTS_SHEET_ID: '1PvaYpkCe8JRPqo_sxsHGE66j0sFbUs2vzDEfhbLprjQ',
-  FAVICON: 'https://ictsru.github.io/DHO/assets/logos/favicon-itoc.png',
+  // Logos inside the platform pages and PDFs are embedded (Logos.gs). These URLs are used only for e-mails and the favicon.
+  FAVICON: 'https://raw.githubusercontent.com/ICTSRU/DHO/main/assets/logos/favicon-itoc.png',
+  HELP_VIDEO_ID: '1-60-KaMkYFo2xEuzAaM3vGtdBh_ISoj0',   // Drive file (private) — streamed through the platform, no sharing needed
   LOGOS: {
-    sru: 'https://ictsru.github.io/DHO/assets/logos/logo-sru.png',
-    ictd: 'https://ictsru.github.io/DHO/assets/logos/logo-ictd.png',
-    itoc: 'https://ictsru.github.io/DHO/assets/logos/logo-itoc.png'
+    sru: 'https://raw.githubusercontent.com/ICTSRU/DHO/main/assets/logos/logo-sru.png',
+    ictd: 'https://raw.githubusercontent.com/ICTSRU/DHO/main/assets/logos/logo-ictd.png',
+    itoc: 'https://raw.githubusercontent.com/ICTSRU/DHO/main/assets/logos/logo-itoc.png'
   }
 };
 
@@ -231,9 +233,17 @@ function include(f) { return HtmlService.createHtmlOutputFromFile(f).getContent(
 function publicConfig_() {
   return {
     appTitle: CONFIG.APP_TITLE, appTitleEn: CONFIG.APP_TITLE_EN, domain: CONFIG.DOMAIN,
-    formsHub: CONFIG.FORMS_HUB, support: CONFIG.SUPPORT_EMAIL, logos: CONFIG.LOGOS,
-    helpVideo: 'https://ictsru.github.io/DHO/assets/help/dho-guide.mp4', helpPoster: 'https://ictsru.github.io/DHO/assets/help/dho-guide-poster.jpg'
+    formsHub: CONFIG.FORMS_HUB, support: CONFIG.SUPPORT_EMAIL,
+    logos: (typeof LOGOS_EMBED !== 'undefined' ? LOGOS_EMBED : CONFIG.LOGOS)
   };
+}
+
+/** Help video bytes for the «المساعدة» tab (read with the owner's access, so the Drive file stays private). */
+function getHelpVideo() {
+  const e = currentEmail_();
+  if (!e || !isDomain_(e)) throw new Error('غير مصرح');
+  const blob = DriveApp.getFileById(CONFIG.HELP_VIDEO_ID).getBlob();
+  return { mime: blob.getContentType() || 'video/mp4', b64: Utilities.base64Encode(blob.getBytes()) };
 }
 
 /* ============================ Setup ============================ */

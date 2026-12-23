@@ -34,9 +34,20 @@ async function init() {
   } catch (e) { toast(e.message, 'err'); }
   busy(false);
 }
-function loadHelp() {
-  const v = $('#helpVideo'), c = BOOT.config;
-  if (!v.getAttribute('src')) { v.poster = c.helpPoster; v.src = c.helpVideo; $('#helpOpen').href = c.helpVideo; $('#helpDl').href = c.helpVideo; }
+let helpLoading = false;
+async function loadHelp() {
+  const v = $('#helpVideo');
+  if (v.getAttribute('src') || helpLoading) return;
+  helpLoading = true; $('#helpStatus').classList.remove('hidden');
+  try {
+    const r = await api('getHelpVideo');
+    const bin = atob(r.b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: r.mime }));
+    v.src = url; $('#helpOpen').href = url; $('#helpDl').href = url;
+    $('#helpStatus').classList.add('hidden');
+  } catch (e) { $('#helpStatus').textContent = 'تعذر تحميل الفيديو: ' + e.message; }
+  helpLoading = false;
 }
 function icons() { try { lucide.createIcons(); } catch (e) { } }
 function show(v) {
