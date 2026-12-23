@@ -1226,7 +1226,7 @@ function docHtml_(f, stage, forPdf) {
   const fonts = forPdf ? '' : '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap">';
   const statusTxt = STATUS_AR[t.Status] || t.Status;
   return '<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8">' + fonts + '<style>' +
-    '@page{size:A4;margin:8mm 9mm}body{font-family:Cairo,Tahoma,Arial,sans-serif;color:#241436;font-size:10.5px;margin:0;padding:0}' +
+    '@page{size:A4;margin:10mm 10mm}body{font-family:Cairo,Tahoma,Arial,sans-serif;color:#241436;font-size:10.5px;margin:0;padding:0}' +
     '.top{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #501e8c;padding-bottom:4px}' +
     '.top img{height:34px}.ttl{text-align:center;margin:5px 0 2px}.ttl h1{font-size:15.5px;margin:0;color:#000;font-weight:700}' +
     '.ttl .en{font-size:11px;color:#000;font-weight:700}.meta{display:flex;justify-content:space-between;border:1px solid #ddd3ec;padding:3px 8px;border-radius:4px;margin:4px 0;font-size:10px;color:#000;font-weight:700}.meta b{color:#0a6eaa}' +
@@ -1239,39 +1239,46 @@ function docHtml_(f, stage, forPdf) {
     '.hash{font-family:monospace;font-size:7.3px;color:#8a7aa0;direction:ltr}.pend{color:#b26b00;margin:12px 0;font-weight:600}' +
     '.stamp{display:inline-block;border:1.5px solid #0a6eaa;color:#0a6eaa;padding:3px 8px;border-radius:4px;margin:6px 0;font-weight:700;font-size:9.5px}' +
     '.foot{margin-top:6px;border-top:1px solid #ddd3ec;padding-top:3px;font-size:8.3px;color:#6b5a80;display:flex;justify-content:space-between;align-items:center}' +
+    '.page{display:flex;flex-direction:column;justify-content:space-between;min-height:274mm}.sec{page-break-inside:avoid}' +
+    'body:not(.ret){font-size:12px}body:not(.ret) .top img{height:42px}body:not(.ret) .ttl h1{font-size:19px}body:not(.ret) .ttl .en{font-size:11.5px}' +
+    'body:not(.ret) .meta{font-size:11.5px;padding:6px 10px}body:not(.ret) h2{font-size:13.5px;margin:6px 0 5px;padding-bottom:3px}' +
+    'body:not(.ret) .kv th,body:not(.ret) .kv td{padding:5px 7px;line-height:1.5}body:not(.ret) .dv th,body:not(.ret) .dv td{padding:5px 4px}body:not(.ret) .dv th{font-size:10.5px}' +
+    'body:not(.ret) .ack{font-size:11px;padding:7px 10px;line-height:1.8}body:not(.ret) .sg{height:150px;padding:6px 4px}body:not(.ret) .si{max-height:62px;max-width:170px;margin:8px auto}' +
+    'body:not(.ret) .sr{font-size:11px}body:not(.ret) .sn{font-size:11.5px}body:not(.ret) .sm{font-size:9.5px}body:not(.ret) .hash{font-size:8px}body:not(.ret) .pend{margin:30px 0}body:not(.ret) .stamp{margin:16px 0;font-size:11px;padding:5px 10px}' +
+    'body:not(.ret) .foot{font-size:9.5px}' +
     '.ret .sg{height:74px}.ret .si{max-height:30px}.ret .pend{margin:8px 0}.ret h2{margin:5px 0 2px}' +
-    '</style></head><body' + (ret ? ' class="ret"' : '') + '>' +
+    '</style></head><body' + (ret ? ' class="ret"' : '') + '><div class="page"><div class="sec">' +
     '<div class="top">' + logo(L.sru, 'l1') + '<div style="text-align:center;font-size:10.5px;color:#000;font-weight:700">الإدارة التنفيذية للاتصالات وتقنية المعلومات<br>مركز عمليات تقنية المعلومات (ITOC)</div>' + logo(L.ictd, 'l2') + '</div>' +
     '<div class="ttl"><h1>' + (ret ? 'محضر إرجاع عهدة أجهزة وإخلاء طرف' : 'طلب صرف مواد ومحضر تسليم عهدة أجهزة') + '</h1><div class="en">' + (ret ? 'Device Return & Custody Clearance Record' : 'Materials Issue Requisition & Device Handover Record') + ' · ' + FORM_REF + '</div></div>' +
     '<div class="meta"><span>رقم المعاملة: <b class="en">' + esc_(t.TxnID) + '</b></span>' + (t.RequisitionNo ? '<span>رقم طلب الصرف: <b class="en">' + esc_(t.RequisitionNo) + '</b></span>' : '') + '<span>الحالة: <b>' + statusTxt + '</b></span><span>تاريخ الإنشاء: ' + fmtDT_(t.CreatedAt) + '</span></div>' +
-    '<h2>أولاً: بيانات المستلم</h2>' + kv([
+    '</div><div class="sec"><h2>أولاً: بيانات المستلم</h2>' + kv([
       ['الاسم', t.RecipientName, 'الرقم الوظيفي', t.RecipientEmployeeID],
       ['الإدارة / الجهة — Div/Dept', t.RecipientDept, 'الرقم الداخلي (التحويلة)', t.RecipientExtension],
       ['المسمى الوظيفي', t.RecipientJobTitle, 'مقدم الطلب — Requester', t.RequesterIsRecipient === 'FALSE' ? t.RequesterName : 'المستلم نفسه'],
       ['البريد الجامعي', t.RecipientEmail, 'الجوال', t.RecipientMobile]]) +
-    '<h2>ثانياً: بيانات التسليم</h2>' + kv([
+    '</div><div class="sec"><h2>ثانياً: بيانات التسليم</h2>' + kv([
       ['تاريخ التسليم', d10_(t.HandoverDate), 'نوع العهدة', t.HandoverType],
       ['الإرجاع المتوقع', d10_(t.ExpectedReturnDate) || '—', 'الغرض', t.Purpose],
       ['المُسلِّم — Issued By', t.DeliveredByName + (t.DeliveredByEmpID ? ' (' + t.DeliveredByEmpID + ')' : ''), 'المعتمِد — Approval', t.ApprovalRequired === 'FALSE' ? 'غير مطلوب' : apprOf_(t).map(function (a) { return [a.name, a.title].filter(Boolean).join(' — '); }).join(' · ')],
     ].concat(t.HandoverNotes ? [['ملاحظات', t.HandoverNotes, '', '']] : [])) +
-    '<h2>ثالثاً: الأصناف / الأجهزة المصروفة</h2><table class="dv"><tr><th>S.No</th><th>رمز الصنف<br>Item Code</th><th>الوصف<br>Description</th><th>الرقم التسلسلي</th><th>رقم الأصل</th><th>الوحدة<br>Unit</th><th>المطلوب<br>Qty Req</th><th>المصروف<br>Qty Issued</th><th>الحالة</th><th>ملاحظات<br>Remarks</th>' + (ret ? '<th>عند الإرجاع</th>' : '') + '</tr>' + devRows + '</table>' +
+    '</div><div class="sec"><h2>ثالثاً: الأصناف / الأجهزة المصروفة</h2><table class="dv"><tr><th>S.No</th><th>رمز الصنف<br>Item Code</th><th>الوصف<br>Description</th><th>الرقم التسلسلي</th><th>رقم الأصل</th><th>الوحدة<br>Unit</th><th>المطلوب<br>Qty Req</th><th>المصروف<br>Qty Issued</th><th>الحالة</th><th>ملاحظات<br>Remarks</th>' + (ret ? '<th>عند الإرجاع</th>' : '') + '</tr>' + devRows + '</table>' +
     '<div class="sm" style="margin-top:3px">*** رمز الصنف والوصف وفق الملف الرئيسي للنظام (System Master File) إن وجد.</div>' +
     '<div class="ack"><b>إقرار المستلم:</b> أقرّ أنا الموقّع أدناه باستلام الأجهزة الموضحة أعلاه بالحالة المدونة، وأتعهد بالمحافظة عليها واستخدامها للأغراض الرسمية فقط، وعدم التصرف فيها أو نقلها للغير، وإبلاغ تقنية المعلومات فوراً عن أي عطل أو فقدان، وإعادتها عند انتهاء الغرض أو عند طلبها أو عند انتهاء العلاقة الوظيفية.</div>' +
-    '<h2>توقيعات الطلب والاعتماد والتسليم</h2>' +
+    '</div><div class="sec"><h2>توقيعات الطلب والاعتماد والتسليم</h2>' +
     (function () {
       const apr = f.sigs.filter(function (s) { return /^APPROVER(_\d+)?$/.test(s.Role); }).map(function (s) { return s.Role; })
         .sort(function (a, b) { return (Number((a.split('_')[1]) || 1)) - (Number((b.split('_')[1]) || 1)); });
-      const roles = (S('REQUESTER') ? ['REQUESTER'] : []).concat(apr, ['DELIVERER', 'RECIPIENT']);
+      const roles = ['RECIPIENT', 'DELIVERER'].concat(apr, S('REQUESTER') ? ['REQUESTER'] : []);   // right → left
       return sigRows(roles.map(function (r) { return sigBox(r); }));
     })() +
-    (ret ? '<h2 class="r">رابعاً: بيانات الإرجاع</h2>' + kv([
+    '</div>' + (ret ? '<div class="sec"><h2 class="r">رابعاً: بيانات الإرجاع</h2>' + kv([
       ['تاريخ الإرجاع', d10_(t.ReturnDate), 'اكتمال الملحقات', t.AccessoriesComplete],
       ['المُعيد', t.ReturnedByName, 'المُستلِم (تقنية المعلومات)', t.ReceivedBackByName],
       ['ملاحظات الإرجاع', t.ReturnNotes, 'اكتمل في', fmtDT_(t.ReturnCompletedAt) || '—']]) +
       '<div class="ack"><b>إخلاء العهدة:</b> تمت إعادة الأجهزة الموضحة أعلاه وفحصها، وتُخلى عهدة المستلم منها وفق الحالة المدونة عند الإرجاع، وتبقى أي ملاحظات مدونة محل متابعة.</div>' +
-      '<h2 class="r">توقيعات الإرجاع</h2>' + sigRows([sigBox('RETURNER'), sigBox('RECEIVER')]) : '') +
-    '<div class="foot">' + (L.itoc ? '<img src="' + L.itoc + '" style="height:26px" onerror="this.style.display=\'none\'">' : '') + '<span>' + CONFIG.APP_TITLE + ' · v' + APP_VERSION + ' · ' + FORM_REF + '</span><span>وثيقة إلكترونية — التواقيع موثقة بالحساب الجامعي والختم الزمني وبصمة SHA-256</span></div>' +
-    '</body></html>';
+      '</div><div class="sec"><h2 class="r">توقيعات الإرجاع</h2>' + sigRows([sigBox('RETURNER'), sigBox('RECEIVER')]) + '</div>' : '') +
+    '<div class="foot sec">' + (L.itoc ? '<img src="' + L.itoc + '" style="height:26px" onerror="this.style.display=\'none\'">' : '') + '<span>' + CONFIG.APP_TITLE + ' · v' + APP_VERSION + ' · ' + FORM_REF + '</span><span>وثيقة إلكترونية — التواقيع موثقة بالحساب الجامعي والختم الزمني وبصمة SHA-256</span></div>' +
+    '</div></body></html>';
 }
 
 /* ============================ Saved signatures ("توقيعي") ============================ */
